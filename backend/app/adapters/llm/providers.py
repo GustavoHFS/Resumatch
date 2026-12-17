@@ -274,7 +274,8 @@ def build_resume_generation_prompts(sanitized: SanitizedResumeGenInput) -> tuple
         "7. RESUMO PROFISSIONAL: um único parágrafo curto, de 3 a 4 linhas reais em A4, "
         "no máximo 420 caracteres. Condense formação principal, prática relevante e valor específico para a vaga. "
         "Não copie o resumo longo da base nem repita listas de ferramentas já presentes nas competências.\n"
-        "8. FORMAÇÃO ACADÊMICA: não inclua `education` no JSON de saída (a formação é preservada integralmente do perfil base).\n"
+        "8. FORMAÇÃO ACADÊMICA: a formação acadêmica é preservada na ordem recebida e sem descrições, ementas ou notas (details deve ser vazio); "
+        "não inclua `education` no JSON de saída, pois é herdada diretamente do perfil base.\n"
         "9. Escreva 100% em Português do Brasil (pt-BR) natural, direto e técnico.\n"
         "Retorne APENAS JSON válido seguindo o schema solicitado."
     )
