@@ -123,6 +123,25 @@ def load_domain_configs(
     return profile, criteria, blocked, sources
 
 
+def _build_xportal_index(session: Session) -> dict[str, JobOpportunity]:
+    index: dict[str, JobOpportunity] = {}
+    company_rows = session.exec(
+        select(JobOpportunity).where(JobOpportunity.company.is_not(None))  # type: ignore[union-attr]
+    ).all()
+    for cand in company_rows:
+        if is_manual_source(cand.primary_source):
+            continue
+        cand_sig = compute_cross_portal_signature(
+            cand.company,
+            cand.title,
+            cand.location,
+            cand.workplace_mode,
+        )
+        if cand_sig and cand_sig not in index:
+            index[cand_sig] = cand
+    return index
+
+
 def _find_existing_opportunity(
     session: Session,
     source_name: str,
@@ -131,6 +150,7 @@ def _find_existing_opportunity(
     fingerprint: str | None,
     xportal_sig: str | None,
     title: str,
+    xportal_index: dict[str, JobOpportunity] | None = None,
 ) -> JobOpportunity | None:
     # 1. Exact (source_name, source_item_id) match in JobObservation
     obs_by_src = session.exec(
@@ -196,6 +216,12 @@ def _find_existing_opportunity(
 
     # 4. Cross-portal normalized signature (`slug(company)__slug(clean_title)__slug(city_or_remoto)`)
     if xportal_sig:
+        if xportal_index is not None:
+            cached = xportal_index.get(xportal_sig)
+            if cached is not None:
+                return cached
+            return None
+
         opp_by_xsig = session.exec(
             select(JobOpportunity).where(JobOpportunity.content_fingerprint == xportal_sig)
         ).first()
@@ -262,6 +288,7 @@ def upsert_and_triage_job(
     raw_job: RawJobInput,
     now_iso: str | None = None,
     create_tracking_if_manual: bool = False,
+    xportal_index: dict[str, JobOpportunity] | None = None,
 ) -> tuple[JobOpportunity, TriageResult, bool]:
     """Evaluates `raw_job` and upserts canonically with honest dates & anti-ghost-job protection."""
     timestamp = now_iso or utc_now_iso()
@@ -300,6 +327,7 @@ def upsert_and_triage_job(
         fingerprint=fp,
         xportal_sig=xportal_sig,
         title=raw_job.title,
+        xportal_index=xportal_index,
     )
 
     opp_type = raw_job.opportunity_type
@@ -355,6 +383,8 @@ def upsert_and_triage_job(
         )
         session.add(opp)
         session.flush()
+        if xportal_index is not None and xportal_sig and not is_manual and xportal_sig not in xportal_index:
+            xportal_index[xportal_sig] = opp
     else:
         opp = existing
         if "gupy" in raw_job.source.lower() or (urlsplit(raw_job.url).hostname or "").endswith(".gupy.io"):
@@ -723,6 +753,7 @@ async def execute_discovery_run(
     tiers: Counter[int] = Counter()
 
     with Session(db_engine) as session:
+        xportal_index = _build_xportal_index(session)
         for raw_job in discovered_jobs:
             if is_garbage_job_candidate(raw_job.title, raw_job.url):
                 discarded_garbage_count += 1
@@ -743,6 +774,7 @@ async def execute_discovery_run(
                 triage_engine=triage_engine,
                 raw_job=raw_job,
                 now_iso=started_at,
+                xportal_index=xportal_index,
             )
             if opp.id not in unique_ids:
                 unique_ids.add(opp.id)

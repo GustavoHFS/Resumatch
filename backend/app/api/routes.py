@@ -136,19 +136,50 @@ def read_master_profile(
     return _load_validated_json(settings.profile_path, MasterProfile, "MasterProfile")
 
 
+def _profile_skills_signature(profile: MasterProfile) -> tuple[str, ...]:
+    return tuple(sorted(s.strip().lower() for s in profile.skills if s.strip()))
+
+
+def _should_reconcile_profile_triage(
+    previous_skills: tuple[str, ...] | None,
+    payload: MasterProfile,
+    session: Session,
+) -> bool:
+    if previous_skills is None or previous_skills != _profile_skills_signature(payload):
+        return True
+    has_unscored = session.exec(
+        select(JobOpportunity.id)
+        .where(JobOpportunity.professional_compatibility.is_(None))  # type: ignore[union-attr]
+        .limit(1)
+    ).first()
+    return has_unscored is not None
+
+
 @router.put("/profile")
 def update_master_profile(
     payload: MasterProfile,
     request: Request,
+    session: Session = Depends(get_db_session),
     settings: AppSettings = Depends(get_app_settings),
 ) -> dict[str, Any]:
+    previous_skills: tuple[str, ...] | None = None
+    if settings.profile_path.is_file():
+        try:
+            prev_profile = MasterProfile.model_validate(
+                json.loads(settings.profile_path.read_text(encoding="utf-8"))
+            )
+            previous_skills = _profile_skills_signature(prev_profile)
+        except (OSError, ValueError, ValidationError):
+            previous_skills = None
+
     backup_name = atomic_write_validated_json(
         target_path=settings.profile_path,
         validated_model=payload,
         backups_dir=settings.backups_dir,
         max_backups=settings.max_config_backups,
     )
-    reconcile_triage_in_sqlite(request.app.state.engine, settings, create_backup=False, fast=True)
+    if _should_reconcile_profile_triage(previous_skills, payload, session):
+        reconcile_triage_in_sqlite(request.app.state.engine, settings, create_backup=False, fast=True)
     return {
         "status": "updated",
         "backup_snapshot": backup_name,

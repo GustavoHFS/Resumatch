@@ -8,11 +8,12 @@ from pathlib import Path
 
 from sqlmodel import Session
 
+from app.api.routes import _profile_skills_signature, _should_reconcile_profile_triage
 from app.core.config import AppSettings
 from app.core.database import create_sqlite_wal_engine, init_db_schema
-from app.domain.triage_engine import DeterministicTriageEngine
+from app.domain.triage_engine import DeterministicTriageEngine, RawJobInput
 from app.models import ApplicationTracking, BlockedCompaniesConfig, JobOpportunity, MasterProfile, ResumeVersion, SearchCriteria
-from app.services.discovery_service import reconcile_triage_in_sqlite
+from app.services.discovery_service import _build_xportal_index, reconcile_triage_in_sqlite, upsert_and_triage_job
 from app.services.scheduler_service import DiscoverySchedulerManager
 
 EXAMPLES_DIR = Path(__file__).resolve().parent / "fixtures" / "demo_examples"
@@ -155,4 +156,79 @@ def test_empty_allowed_cities_marks_geography_pending_instead_of_outside() -> No
     )
     assert engine.evaluate_geography("São Paulo - SP") == ("pending", None)
     assert engine.evaluate_geography("Recife, PE") == ("pending", None)
+
+
+def test_profile_triage_skips_reconcile_when_skills_unchanged_and_no_unscored_jobs(tmp_path: Path) -> None:
+    settings = _bootstrap_settings(tmp_path)
+    engine = create_sqlite_wal_engine(settings.db_path)
+    init_db_schema(engine)
+    profile = MasterProfile.model_validate_json(settings.profile_path.read_text(encoding="utf-8"))
+    prev_sig = _profile_skills_signature(profile)
+
+    with Session(engine) as session:
+        assert _should_reconcile_profile_triage(prev_sig, profile, session) is False
+        changed = profile.model_copy(update={"skills": [*profile.skills, "Rust"]})
+        assert _should_reconcile_profile_triage(prev_sig, changed, session) is True
+
+        session.add(
+            JobOpportunity(
+                id="unscored-1",
+                discovered_at="2026-11-18T12:00:00+00:00",
+                last_seen_at="2026-11-18T12:00:00+00:00",
+                title="Analista de Suporte Júnior",
+                company="Empresa Fictícia",
+                primary_source="rss_local:exemplo",
+                original_url="https://jobs.example.com/unscored-1",
+                canonical_url="https://jobs.example.com/unscored-1",
+                classification="aprovada",
+                professional_compatibility=None,
+            )
+        )
+        session.commit()
+        assert _should_reconcile_profile_triage(prev_sig, profile, session) is True
+
+    engine.dispose()
+
+
+def test_xportal_index_deduplicates_across_portals_without_full_scans(tmp_path: Path) -> None:
+    settings = _bootstrap_settings(tmp_path)
+    engine = create_sqlite_wal_engine(settings.db_path)
+    init_db_schema(engine)
+    profile = MasterProfile.model_validate_json(settings.profile_path.read_text(encoding="utf-8"))
+    criteria = SearchCriteria.model_validate_json(settings.criteria_path.read_text(encoding="utf-8"))
+    triage_engine = DeterministicTriageEngine(
+        criteria=criteria,
+        blocked=BlockedCompaniesConfig(),
+        profile=profile,
+    )
+
+    with Session(engine) as session:
+        xportal_index = _build_xportal_index(session)
+        job_a = RawJobInput(
+            source="rss_local:portal_a",
+            source_id="a1",
+            title="Desenvolvedor Python Júnior",
+            company="Empresa Alpha",
+            url="https://portala.example.com/vagas/1",
+            description="Vaga CLT com Python e SQL em modelo remoto.",
+            workplace_mode="remoto",
+        )
+        opp1, _, created1 = upsert_and_triage_job(session, triage_engine, job_a, xportal_index=xportal_index)
+        assert created1 is True
+
+        job_b = RawJobInput(
+            source="html_board:portal_b",
+            source_id="b99",
+            title="Desenvolvedor Python Júnior",
+            company="Empresa Alpha",
+            url="https://portalb.example.com/oportunidades/99",
+            description="Outra descrição resumida da mesma vaga remota.",
+            workplace_mode="remoto",
+        )
+        opp2, _, created2 = upsert_and_triage_job(session, triage_engine, job_b, xportal_index=xportal_index)
+        assert created2 is False
+        assert opp2.id == opp1.id
+
+    engine.dispose()
+
 
