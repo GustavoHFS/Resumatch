@@ -63,7 +63,7 @@ const makeId = (prefix: string) => `${prefix}_${Math.random().toString(36).slice
 
 function validSaveDraft(draft: MasterProfile): MasterProfile | null {
   if (draft.header.full_name.trim().length < 2 || draft.header.full_name.length > 140) return null;
-  if (draft.header.email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(draft.header.email)) return null;
+  if (draft.header.email && !/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(draft.header.email)) return null;
   if (draft.header.links.some((link) => !link.label.trim() || !/^https:\/\/[^\s.]+\.[^\s]+$/.test(link.url))) return null;
   if (draft.projects.some((prj) => prj.url && !/^https:\/\/[^\s.]+\.[^\s]+$/.test(prj.url))) return null;
   const required = [

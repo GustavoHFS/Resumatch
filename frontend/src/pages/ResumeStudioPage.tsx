@@ -111,6 +111,9 @@ export const ResumeStudioPage: React.FC<Props> = ({
 
   useEffect(() => {
     if (!selectedOpportunityId) return;
+    if (initialJob?.id === selectedOpportunityId && initialJobDescription.trim()) {
+      return;
+    }
     let cancelled = false;
     setLoadingSelectedJob(true);
     setManualDescription('');
@@ -125,7 +128,7 @@ export const ResumeStudioPage: React.FC<Props> = ({
       if (!cancelled) setLoadingSelectedJob(false);
     });
     return () => { cancelled = true; };
-  }, [selectedOpportunityId]);
+  }, [selectedOpportunityId, initialJob, initialJobDescription]);
 
   // Live HTML refresh whenever draft changes (with AbortController + sequence guard against race conditions)
   useEffect(() => {
