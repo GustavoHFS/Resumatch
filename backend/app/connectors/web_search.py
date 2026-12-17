@@ -41,7 +41,12 @@ from app.domain.date_utils import (
     is_published_within_days,
     normalize_published_iso,
 )
-from app.domain.triage_engine import RawJobInput, contains_term, normalize_text
+from app.domain.triage_engine import (
+    BRAZIL_STATE_CODES,
+    RawJobInput,
+    contains_term,
+    normalize_text,
+)
 from app.models.criteria_schema import SearchCriteria
 from app.models.sources_schema import WebSearchSourceConfig
 
@@ -119,10 +124,8 @@ def _location_matches_criteria(
             state_tokens.add(f"- {st}")
             state_tokens.add(f"/{st}")
             state_tokens.add(f", {st}")
-            if st == "pe":
-                city_tokens.update({"pernambuco", "olinda", "paulista", "camaragibe"})
-            elif st == "mg":
-                city_tokens.add("minas gerais")
+            if st in BRAZIL_STATE_CODES:
+                city_tokens.add(BRAZIL_STATE_CODES[st])
 
     if any(tok and tok in norm_loc for tok in city_tokens) or any(
         st in norm_loc for st in state_tokens
@@ -224,7 +227,12 @@ class WebSearchJobConnector:
                             company = cand_co
                     if idx + 2 < len(parts) and len(parts[idx + 2]) <= 90:
                         cand_loc = parts[idx + 2]
-                        if any(tok in cand_loc for tok in (", BR", "Pernambuco", "Recife", "Jaboatão", "Remoto", "Home Office", " - ")):
+                        city_markers = [
+                            c.canonical_name
+                            for c in self.criteria.geography.allowed_cities
+                            if c.canonical_name
+                        ]
+                        if any(tok in cand_loc for tok in (", BR", "Remoto", "Home Office", " - ", *city_markers)):
                             location = cand_loc.replace(", BR", "").strip()
                     continue
                 if len(part) > 45:

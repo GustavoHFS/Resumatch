@@ -232,3 +232,29 @@ def test_xportal_index_deduplicates_across_portals_without_full_scans(tmp_path: 
     engine.dispose()
 
 
+def test_semicolon_geography_and_equal_hour_bounds() -> None:
+    fixtures_dir = Path(__file__).resolve().parent / "fixtures" / "demo_examples"
+    criteria = SearchCriteria.model_validate_json((fixtures_dir / "search_criteria.example.json").read_text(encoding="utf-8"))
+    profile = MasterProfile.model_validate_json((fixtures_dir / "master_profile.example.json").read_text(encoding="utf-8"))
+    engine = DeterministicTriageEngine(
+        criteria=criteria,
+        blocked=BlockedCompaniesConfig(),
+        profile=profile,
+    )
+    assert engine.evaluate_geography("Pernambuco; Brasil") == ("pending", None)
+    assert engine.evaluate_geography("São Paulo - SP; Rio de Janeiro - RJ") == ("outside", None)
+    res = engine.evaluate(
+        RawJobInput(
+            source="rss_local:exemplo",
+            title="Analista de Suporte Júnior",
+            url="https://jobs.example.com/123",
+            location="Recife - PE",
+            workplace_mode="presencial",
+            contract_hint="CLT",
+            description="Horário 08:00 a 08:00 erro de digitação, atuação CLT com Python e SQL.",
+        )
+    )
+    assert "Jornada alcança horário noturno/madrugada" not in res.hard_incompatibilities
+
+
+

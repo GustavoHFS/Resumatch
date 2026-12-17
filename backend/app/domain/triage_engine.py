@@ -393,6 +393,9 @@ class DeterministicTriageEngine:
             for state, slug in parts:
                 if state == "allowed":
                     return "allowed", slug
+            if any(state == "pending" for state, _ in parts):
+                return "pending", None
+            return "outside", None
 
         allowed_state_codes = {c.state_code.lower() for c in self.criteria.geography.allowed_cities}
         allowed_state_names = {
@@ -930,9 +933,9 @@ class DeterministicTriageEngine:
                 ):
                     start_m = int(h1) * 60 + int(m1 or 0)
                     end_m = int(h2) * 60 + int(m2 or 0)
-                    if start_m < 1440 and end_m < 1440:
+                    if start_m < 1440 and end_m < 1440 and end_m != start_m:
                         schedule_confirmed = True
-                        if start_m < earliest_min or end_m > soft_latest_min or end_m <= start_m:
+                        if start_m < earliest_min or end_m > soft_latest_min or end_m < start_m:
                             hard_incompatibilities.append("Jornada alcança horário noturno/madrugada")
                         elif end_m > latest_min:
                             operational_omissions.append("Confirmar encerramento diurno da jornada")

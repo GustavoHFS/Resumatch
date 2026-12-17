@@ -19,9 +19,7 @@ interface Props {
 
 const CATEGORY_ORDER = [
   'Grandes Portais',
-  'Polo Tech Recife',
   'Tech & Remoto',
-  'Regionais de Pernambuco',
   'Geral',
 ];
 

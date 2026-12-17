@@ -50,7 +50,13 @@ from app.domain.date_utils import (
     normalize_published_iso,
     parse_published_at_utc,
 )
-from app.domain.triage_engine import RawJobInput, contains_term, is_non_tech_role, normalize_text
+from app.domain.triage_engine import (
+    BRAZIL_STATE_CODES,
+    RawJobInput,
+    contains_term,
+    is_non_tech_role,
+    normalize_text,
+)
 from app.models.criteria_schema import SearchCriteria
 from app.models.sources_schema import (
     AshbySourceConfig,
@@ -82,6 +88,41 @@ GITHUB_META_ISSUE_RE = re.compile(
     r"\b(?:regras|como\s+publicar|leia\s+antes|template\s+de\s+vaga|guia\s+de|aviso\s+importante|codigo\s+de\s+conduta)\b",
     re.IGNORECASE,
 )
+
+
+def _criteria_location_tokens(criteria: SearchCriteria) -> set[str]:
+    tokens: set[str] = set()
+    for city in criteria.geography.allowed_cities:
+        if city.canonical_name:
+            tokens.add(normalize_text(city.canonical_name))
+        for alias in city.aliases:
+            if alias:
+                tokens.add(normalize_text(alias))
+        code = city.state_code.strip().lower()
+        if code:
+            tokens.add(code)
+            if code in BRAZIL_STATE_CODES:
+                tokens.add(BRAZIL_STATE_CODES[code])
+    return tokens
+
+
+def _criteria_state_tokens(criteria: SearchCriteria) -> set[str]:
+    states: set[str] = set()
+    for city in criteria.geography.allowed_cities:
+        code = city.state_code.strip().lower()
+        if code:
+            states.add(code)
+            if code in BRAZIL_STATE_CODES:
+                states.add(BRAZIL_STATE_CODES[code])
+    return states
+
+
+def _criteria_single_state_label(criteria: SearchCriteria) -> str | None:
+    codes = {c.state_code.strip().upper() for c in criteria.geography.allowed_cities if c.state_code.strip()}
+    if len(codes) == 1:
+        code = next(iter(codes))
+        return BRAZIL_STATE_CODES.get(code.lower(), code).title()
+    return None
 
 
 class JobConnectorProtocol(Protocol):
@@ -390,7 +431,7 @@ class RssAndPagesConnector:
                                 "title": title,
                                 "published_at": pub_iso,
                                 "rss_description": rss_desc,
-                                "location": "Pernambuco",
+                                "location": _criteria_single_state_label(self.criteria),
                             },
                         )
                 except BudgetExhaustedError:
@@ -1215,8 +1256,9 @@ class GitHubIssuesConnector:
                     if bracket_locs
                     else ("Remoto" if workplace == "remoto" else None)
                 )
-                if workplace != "remoto" and location and not any(
-                    c in normalize_text(location) for c in ("recife", "pernambuco", "pe", "jaboatao", "remoto")
+                loc_tokens = _criteria_location_tokens(self.criteria)
+                if workplace != "remoto" and location and loc_tokens and not any(
+                    c in normalize_text(location) for c in (*loc_tokens, "remoto", "remote")
                 ):
                     continue
 
@@ -1487,8 +1529,9 @@ class HtmlJobBoardConnector:
                     )
                     city = str(raw.get("city") or "").strip()
                     state = str(raw.get("state") or "").strip()
+                    allowed_states = _criteria_state_tokens(self.criteria)
                     is_rem = bool(raw.get("home_office") or raw.get("remote"))
-                    if state and normalize_text(state) not in {"pe", "pernambuco"} and not is_rem:
+                    if state and allowed_states and normalize_text(state) not in allowed_states and not is_rem:
                         continue
                     loc = " - ".join(x for x in [city, state] if x) or ("Remoto" if is_rem else None)
                     pub = raw.get("published_at") or raw.get("created_at")
@@ -1569,12 +1612,21 @@ class HtmlJobBoardConnector:
             row = a_node.parent.parent if a_node.parent and a_node.parent.parent else a_node.parent
             row_txt = row.text(separator=" | ", strip=True) if row else ""
             norm_row = normalize_text(row_txt)
-            # Keep only Recife, Pernambuco, Brazil, or Remote Latin America roles
-            if not any(tok in norm_row for tok in ("recife", "brazil", "brasil", "pernambuco", "remote")):
+            loc_tokens = _criteria_location_tokens(self.criteria)
+            allowed_row_tokens = (*loc_tokens, "brazil", "brasil", "remote", "remoto")
+            if not any(tok in norm_row for tok in allowed_row_tokens):
                 continue
             seen_urls.add(full_url)
             wp = "remoto" if "remote" in norm_row else "presencial"
-            loc = "Recife - PE" if "recife" in norm_row else ("Remoto - Brasil" if wp == "remoto" else "Brasil")
+            matched_city = next(
+                (
+                    c.canonical_name
+                    for c in self.criteria.geography.allowed_cities
+                    if normalize_text(c.canonical_name) in norm_row
+                ),
+                None,
+            )
+            loc = matched_city or ("Remoto - Brasil" if wp == "remoto" else "Brasil")
             cards.append(
                 {
                     "title": title,
@@ -1640,9 +1692,14 @@ class HtmlJobBoardConnector:
                     )
 
         # 2. Scan verified individual job anchors in DOM
+        city_sigs = tuple(
+            normalize_text(c.canonical_name).replace(" ", "-")
+            for c in self.criteria.geography.allowed_cities
+            if c.canonical_name
+        )
         is_recent_sorted_feed = any(
-            sig in base_url.lower()
-            for sig in ("mais_recentes", "recife", "vagas-de-emprego-em-recife", "jobs-city/recife")
+            sig in normalize_text(base_url)
+            for sig in ("mais_recentes", "mais-recentes", *city_sigs)
         )
         for a_node in tree.css("a[href]"):
             href = (a_node.attributes.get("href") or "").strip()
@@ -1704,37 +1761,41 @@ class HtmlJobBoardConnector:
         errors: list[dict[str, Any]] = []
         raw_cards: list[dict[str, Any]] = []
 
-        first_host = (urlsplit(self.config.search_urls[0]).hostname or "").lower().removeprefix("www.")
-        if first_host == "remotar.com.br":
-            c_rem, e_rem = await self._discover_remotar_json()
-            raw_cards.extend(c_rem)
-            errors.extend(e_rem)
-        elif first_host == "trampos.co":
-            c_tr, e_tr = await self._discover_trampos_json()
-            raw_cards.extend(c_tr)
-            errors.extend(e_tr)
-        else:
-            for s_url in self.config.search_urls:
-                if len(raw_cards) >= self.config.max_items * 3:
-                    break
-                is_linkedin = "linkedin.com" in s_url.lower()
-                try:
-                    raw_html = await self.client.get_text(
-                        s_url,
-                        check_robots=not is_linkedin,
-                        rate_limit_seconds=self.config.rate_limit_seconds,
-                    )
-                    tree = LexborHTMLParser(raw_html)
-                    extracted = (
-                        self._parse_linkedin_cards(tree, s_url)
-                        if is_linkedin
-                        else self._parse_generic_cards(raw_html, tree, s_url)
-                    )
-                    raw_cards.extend(extracted)
-                except BudgetExhaustedError:
-                    break
-                except ConnectorError as exc:
-                    errors.append({"url": s_url, "error": str(exc)})
+        generic_urls: list[str] = []
+        for s_url in self.config.search_urls:
+            host = (urlsplit(s_url).hostname or "").lower().removeprefix("www.")
+            if host == "remotar.com.br":
+                c_rem, e_rem = await self._discover_remotar_json()
+                raw_cards.extend(c_rem)
+                errors.extend(e_rem)
+            elif host == "trampos.co":
+                c_tr, e_tr = await self._discover_trampos_json()
+                raw_cards.extend(c_tr)
+                errors.extend(e_tr)
+            else:
+                generic_urls.append(s_url)
+
+        for s_url in generic_urls:
+            if len(raw_cards) >= self.config.max_items * 3:
+                break
+            is_linkedin = "linkedin.com" in s_url.lower()
+            try:
+                raw_html = await self.client.get_text(
+                    s_url,
+                    check_robots=not is_linkedin,
+                    rate_limit_seconds=self.config.rate_limit_seconds,
+                )
+                tree = LexborHTMLParser(raw_html)
+                extracted = (
+                    self._parse_linkedin_cards(tree, s_url)
+                    if is_linkedin
+                    else self._parse_generic_cards(raw_html, tree, s_url)
+                )
+                raw_cards.extend(extracted)
+            except BudgetExhaustedError:
+                break
+            except ConnectorError as exc:
+                errors.append({"url": s_url, "error": str(exc)})
 
         linkedin_details_fetched = 0
         for card in raw_cards:
