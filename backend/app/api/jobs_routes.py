@@ -19,15 +19,9 @@ from datetime import datetime, timedelta, timezone
 from app.core.database import get_db_session
 from app.domain.date_utils import format_published_ago_pt, to_canonical_utc_iso
 from app.domain.labels_pt import build_job_human_labels
-from app.domain.triage_engine import (
-    DeterministicTriageEngine,
-    RawJobInput,
-    TriageResult,
-    is_manual_source,
-)
+from app.domain.triage_engine import is_manual_source
 from app.models import (
     ApplicationTracking,
-    DiscoveryRun,
     JobObservation,
     JobOpportunity,
     JobSourcesConfig,
@@ -282,16 +276,6 @@ def get_job_detail(
     }
 
 
-@router.post("/jobs/triage-preview", response_model=TriageResult)
-def preview_deterministic_triage(
-    payload: RawJobInput,
-    settings: AppSettings = Depends(get_app_settings),
-) -> TriageResult:
-    profile, criteria, blocked, _ = load_domain_configs(settings)
-    engine = DeterministicTriageEngine(criteria=criteria, blocked=blocked, profile=profile)
-    return engine.evaluate(payload)
-
-
 @router.post("/jobs/import")
 def import_job_endpoint(
     payload: AssistedJobImportRequest,
@@ -331,31 +315,6 @@ async def trigger_discovery_run(
         )
         scheduler.last_run_summary = summary
     return summary
-
-
-@router.get("/discovery/runs")
-def list_discovery_runs(
-    limit: int = Query(default=20, ge=1, le=100),
-    session: Session = Depends(get_db_session),
-) -> list[dict[str, Any]]:
-    rows = session.exec(
-        select(DiscoveryRun)
-        .order_by(col(DiscoveryRun.started_at).desc())
-        .limit(limit)
-    ).all()
-    return [
-        {
-            "id": r.id,
-            "run_kind": r.run_kind,
-            "started_at": r.started_at,
-            "finished_at": r.finished_at,
-            "extracted_count": r.extracted_count,
-            "unique_count": r.unique_count,
-            "new_count": r.new_count,
-            "summary": json.loads(r.summary_json or "{}"),
-        }
-        for r in rows
-    ]
 
 
 @router.get("/sources")

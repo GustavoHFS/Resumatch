@@ -164,7 +164,7 @@ async def generate_ai_resume_draft(
         blocked=blocked,
         job_title=job_title,
         company=company,
-        job_description=compact_job_description(job_desc),
+        job_description=job_desc,
         max_pages=req.max_pages,
     )
 

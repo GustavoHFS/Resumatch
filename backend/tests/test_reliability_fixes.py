@@ -257,4 +257,12 @@ def test_semicolon_geography_and_equal_hour_bounds() -> None:
     assert "Jornada alcança horário noturno/madrugada" not in res.hard_incompatibilities
 
 
+def test_resume_generation_schema_omits_discarded_education_output() -> None:
+    from app.adapters.llm.providers import RESUME_GENERATION_JSON_SCHEMA
+
+    assert "education" not in RESUME_GENERATION_JSON_SCHEMA["properties"]
+    assert "education" not in RESUME_GENERATION_JSON_SCHEMA["required"]
+
+
+
 

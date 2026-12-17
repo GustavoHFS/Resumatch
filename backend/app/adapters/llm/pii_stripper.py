@@ -217,7 +217,7 @@ def strip_pii_for_resume_generation(
     sanitized = SanitizedResumeGenInput(
         max_pages=max_pages,
         target_job_title=masker.mask_text(job_title),
-        target_job_description=compact_job_description(masker.mask_text(compact_job_description(job_description))),
+        target_job_description=masker.mask_text(compact_job_description(job_description)),
         base_summary=masker.mask_text(profile.summary),
         experiences=[
             SanitizedExperienceInput(

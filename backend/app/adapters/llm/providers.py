@@ -83,20 +83,6 @@ RESUME_GENERATION_JSON_SCHEMA: dict[str, Any] = {
                 "required": ["id", "role", "company", "period", "highlights"],
             },
         },
-        "education": {
-            "type": "array",
-            "items": {
-                "type": "object",
-                "properties": {
-                    "id": {"type": "string"},
-                    "degree": {"type": "string"},
-                    "institution": {"type": "string"},
-                    "period": {"type": "string"},
-                    "details": {"type": "string", "maxLength": 0},
-                },
-                "required": ["id", "degree", "institution", "period", "details"],
-            },
-        },
         "courses": {
             "type": "array",
             "items": {
@@ -156,7 +142,6 @@ RESUME_GENERATION_JSON_SCHEMA: dict[str, Any] = {
         "section_order",
         "summary",
         "experiences",
-        "education",
         "courses",
         "projects",
         "skill_groups",
@@ -289,9 +274,7 @@ def build_resume_generation_prompts(sanitized: SanitizedResumeGenInput) -> tuple
         "7. RESUMO PROFISSIONAL: um único parágrafo curto, de 3 a 4 linhas reais em A4, "
         "no máximo 420 caracteres. Condense formação principal, prática relevante e valor específico para a vaga. "
         "Não copie o resumo longo da base nem repita listas de ferramentas já presentes nas competências.\n"
-        "8. FORMAÇÃO ACADÊMICA: mantenha todos os itens e a ordem recebida, sem rebaixar ou omitir "
-        "o ensino superior em andamento em função da vaga. Somente Curso/Grau, Período/Status e Instituição. "
-        "Nunca inclua descrições, ementas ou notas entre parênteses; details deve ser vazio.\n"
+        "8. FORMAÇÃO ACADÊMICA: não inclua `education` no JSON de saída (a formação é preservada integralmente do perfil base).\n"
         "9. Escreva 100% em Português do Brasil (pt-BR) natural, direto e técnico.\n"
         "Retorne APENAS JSON válido seguindo o schema solicitado."
     )
