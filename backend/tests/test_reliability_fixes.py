@@ -10,7 +10,8 @@ from sqlmodel import Session
 
 from app.core.config import AppSettings
 from app.core.database import create_sqlite_wal_engine, init_db_schema
-from app.models import ApplicationTracking, JobOpportunity, ResumeVersion
+from app.domain.triage_engine import DeterministicTriageEngine
+from app.models import ApplicationTracking, BlockedCompaniesConfig, JobOpportunity, MasterProfile, ResumeVersion, SearchCriteria
 from app.services.discovery_service import reconcile_triage_in_sqlite
 from app.services.scheduler_service import DiscoverySchedulerManager
 
@@ -141,3 +142,17 @@ def test_scheduler_tick_captures_exception_without_crashing(tmp_path: Path, monk
     assert mgr.last_error == "RuntimeError: falha simulada de rede"
     assert mgr.status()["last_error"] == "RuntimeError: falha simulada de rede"
     engine.dispose()
+
+
+def test_empty_allowed_cities_marks_geography_pending_instead_of_outside() -> None:
+    root = Path(__file__).resolve().parents[2] / "examples"
+    criteria = SearchCriteria.model_validate_json((root / "search_criteria.example.json").read_text(encoding="utf-8"))
+    profile = MasterProfile.model_validate_json((root / "master_profile.example.json").read_text(encoding="utf-8"))
+    engine = DeterministicTriageEngine(
+        criteria=criteria,
+        blocked=BlockedCompaniesConfig(),
+        profile=profile,
+    )
+    assert engine.evaluate_geography("São Paulo - SP") == ("pending", None)
+    assert engine.evaluate_geography("Recife, PE") == ("pending", None)
+

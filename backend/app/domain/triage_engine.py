@@ -385,7 +385,7 @@ class DeterministicTriageEngine:
 
     def evaluate_geography(self, location_text: str | None) -> tuple[Literal["allowed", "outside", "pending"], str | None]:
         raw_norm = normalize_text(location_text or "").strip()
-        if not raw_norm:
+        if not raw_norm or not self.criteria.geography.allowed_cities:
             return "pending", None
 
         if ";" in raw_norm:

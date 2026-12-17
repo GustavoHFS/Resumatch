@@ -204,7 +204,7 @@ def _open_dedicated_window_when_ready(host: str, port: int) -> None:
     _open_app_window(url)
 
 
-def _monitor_lifecycle_until_closed(host: str, port: int) -> None:
+def _monitor_lifecycle_until_closed(host: str, port: int, server: Any = None) -> None:
     """The backend status owns the boot/reload/inactivity grace periods."""
     status_url = f"http://{host}:{port}/api/lifecycle/status"
     while True:
@@ -217,6 +217,9 @@ def _monitor_lifecycle_until_closed(host: str, port: int) -> None:
         if not isinstance(data, dict):
             continue
         if data.get("shutdown_ready") is True:
+            if server is not None:
+                server.should_exit = True
+                time.sleep(10.0)
             os._exit(0)
 
 
@@ -243,6 +246,16 @@ def main() -> int:
     sys.path.insert(0, str(BACKEND_DIR))
     import uvicorn
 
+    server = uvicorn.Server(
+        uvicorn.Config(
+            "app.main:app",
+            host=args.host,
+            port=selected_port,
+            access_log=False,
+            log_level="warning",
+        )
+    )
+
     if not args.no_browser:
         threading.Thread(
             target=_open_dedicated_window_when_ready,
@@ -251,17 +264,11 @@ def main() -> int:
         ).start()
         threading.Thread(
             target=_monitor_lifecycle_until_closed,
-            args=(args.host, selected_port),
+            args=(args.host, selected_port, server),
             daemon=True,
         ).start()
 
-    uvicorn.run(
-        "app.main:app",
-        host=args.host,
-        port=selected_port,
-        access_log=False,
-        log_level="warning",
-    )
+    server.run()
     return 0
 
 
