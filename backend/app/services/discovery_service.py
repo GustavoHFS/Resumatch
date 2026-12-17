@@ -7,7 +7,7 @@ from __future__ import annotations
 import asyncio
 import hashlib
 import json
-import shutil
+import sqlite3
 from collections import Counter
 from datetime import datetime, timezone
 from typing import Any, Literal
@@ -809,8 +809,16 @@ def reconcile_triage_in_sqlite(
         settings.backups_dir.mkdir(parents=True, exist_ok=True)
         ts = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
         backup_path = settings.backups_dir / f"app.{ts}.bak.sqlite3"
-        shutil.copy2(settings.db_path, backup_path)
+        with sqlite3.connect(settings.db_path) as src_conn, sqlite3.connect(backup_path) as dst_conn:
+            src_conn.backup(dst_conn)
         backup_filename = backup_path.name
+        old_db_backups = sorted(
+            settings.backups_dir.glob("app.*.bak.sqlite3"),
+            key=lambda p: p.name,
+            reverse=True,
+        )
+        for stale in old_db_backups[3:]:
+            stale.unlink(missing_ok=True)
 
     profile, criteria, blocked, _ = load_domain_configs(settings)
     triage_engine = DeterministicTriageEngine(criteria=criteria, blocked=blocked, profile=profile)
@@ -843,6 +851,9 @@ def reconcile_triage_in_sqlite(
                 )
             )
             if should_purge:
+                if tracking is not None:
+                    session.delete(tracking)
+                    session.flush()
                 session.exec(delete(JobObservation).where(JobObservation.opportunity_id == opp.id))
                 session.exec(
                     delete(ApplicationEvent).where(ApplicationEvent.opportunity_id == opp.id)
@@ -850,8 +861,6 @@ def reconcile_triage_in_sqlite(
                 session.exec(
                     delete(ResumeVersion).where(ResumeVersion.opportunity_id == opp.id)
                 )
-                if tracking is not None:
-                    session.delete(tracking)
                 session.delete(opp)
                 if is_non_tech_role(opp.title) and not is_manual_source(opp.primary_source):
                     purged_non_tech += 1
@@ -869,7 +878,7 @@ def reconcile_triage_in_sqlite(
                 pass
 
             raw_input = RawJobInput(
-                source=opp.primary_source,
+                source=opp.primary_source or "manual:import",
                 source_id=opp.source_job_id,
                 title=opp.title,
                 company=opp.company,

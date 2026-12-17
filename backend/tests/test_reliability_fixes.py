@@ -1,0 +1,143 @@
+"""Testes de confiabilidade: integridade FK na reconciliação, backup WAL e scheduler."""
+
+from __future__ import annotations
+
+import asyncio
+import time
+from pathlib import Path
+
+from sqlmodel import Session
+
+from app.core.config import AppSettings
+from app.core.database import create_sqlite_wal_engine, init_db_schema
+from app.models import ApplicationTracking, JobOpportunity, ResumeVersion
+from app.services.discovery_service import reconcile_triage_in_sqlite
+from app.services.scheduler_service import DiscoverySchedulerManager
+
+EXAMPLES_DIR = Path(__file__).resolve().parent / "fixtures" / "demo_examples"
+
+
+def _bootstrap_settings(tmp_path: Path) -> AppSettings:
+    data_dir = tmp_path / "workspace"
+    for sub in ("profile", "config", "db", "exports", "backups"):
+        (data_dir / sub).mkdir(parents=True, exist_ok=True)
+    (data_dir / "profile" / "master_profile.json").write_text(
+        (EXAMPLES_DIR / "master_profile.example.json").read_text(encoding="utf-8"),
+        encoding="utf-8",
+    )
+    (data_dir / "config" / "search_criteria.json").write_text(
+        (EXAMPLES_DIR / "search_criteria.example.json").read_text(encoding="utf-8"),
+        encoding="utf-8",
+    )
+    (data_dir / "config" / "blocked_companies.json").write_text(
+        (EXAMPLES_DIR / "blocked_companies.example.json").read_text(encoding="utf-8"),
+        encoding="utf-8",
+    )
+    (data_dir / "config" / "sources.json").write_text(
+        (EXAMPLES_DIR / "sources.example.json").read_text(encoding="utf-8"),
+        encoding="utf-8",
+    )
+    return AppSettings(data_dir=data_dir, examples_dir=EXAMPLES_DIR)
+
+
+def test_reconcile_purge_respects_fk_order_and_rotates_wal_backups(tmp_path: Path) -> None:
+    settings = _bootstrap_settings(tmp_path)
+    engine = create_sqlite_wal_engine(settings.db_path)
+    init_db_schema(engine)
+
+    with Session(engine) as session:
+        session.add(
+            JobOpportunity(
+                id="purge-fk-job",
+                discovered_at="2026-11-18T12:00:00+00:00",
+                last_seen_at="2026-11-18T12:00:00+00:00",
+                title="Auxiliar Administrativo",
+                company="Empresa Fictícia",
+                primary_source="rss_local:exemplo",
+                original_url="https://jobs.example.com/purge-fk",
+                canonical_url="https://jobs.example.com/purge-fk",
+                classification="aprovada",
+                description_text="Vaga não técnica para teste de expurgo.",
+            )
+        )
+        session.add(
+            JobOpportunity(
+                id="null-source-job",
+                discovered_at="2026-11-18T12:00:00+00:00",
+                last_seen_at="2026-11-18T12:00:00+00:00",
+                title="Analista de Suporte Júnior",
+                company="Empresa Fictícia",
+                primary_source=None,
+                original_url="https://jobs.example.com/null-source",
+                canonical_url="https://jobs.example.com/null-source",
+                classification="pendente",
+                description_text="Suporte técnico com Python e SQL.",
+            )
+        )
+        session.flush()
+        session.add(
+            ResumeVersion(
+                id="rv-purge-1",
+                opportunity_id="purge-fk-job",
+                created_at="2026-11-18T12:05:00+00:00",
+                status="exported",
+                description_sha256="a" * 64,
+            )
+        )
+        session.flush()
+        session.add(
+            ApplicationTracking(
+                opportunity_id="purge-fk-job",
+                updated_at="2026-11-18T12:05:00+00:00",
+                stage="candidatura_a_preparar",
+                resume_version_id="rv-purge-1",
+            )
+        )
+        session.commit()
+
+    # Pre-seed 3 older backups to test rotation down to 3 files total
+    for idx in range(3):
+        (settings.backups_dir / f"app.2026010{idx}T000000Z.bak.sqlite3").write_bytes(b"old")
+
+    summary = reconcile_triage_in_sqlite(engine, settings, create_backup=True, fast=False)
+    assert summary["purged_non_tech_count"] == 1
+    assert summary["recalculated_count"] == 1
+
+    backups = list(settings.backups_dir.glob("app.*.bak.sqlite3"))
+    assert len(backups) == 3
+
+    with Session(engine) as session:
+        assert session.get(JobOpportunity, "purge-fk-job") is None
+        assert session.get(ApplicationTracking, "purge-fk-job") is None
+        assert session.get(ResumeVersion, "rv-purge-1") is None
+        assert session.get(JobOpportunity, "null-source-job") is not None
+
+    engine.dispose()
+
+
+def test_scheduler_tick_captures_exception_without_crashing(tmp_path: Path, monkeypatch) -> None:
+    settings = _bootstrap_settings(tmp_path)
+    engine = create_sqlite_wal_engine(settings.db_path)
+    init_db_schema(engine)
+    mgr = DiscoverySchedulerManager(db_engine=engine, settings=settings)
+
+    async def _boom(**_kwargs):
+        raise RuntimeError("falha simulada de rede")
+
+    monkeypatch.setattr("app.services.scheduler_service.execute_discovery_run", _boom)
+
+    class _ImmediateLock:
+        def locked(self) -> bool:
+            return False
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *_args):
+            return False
+
+    mgr.run_lock = _ImmediateLock()  # type: ignore[assignment]
+    asyncio.run(mgr._scheduled_tick())  # noqa: FBT003 - unit test check
+    assert mgr.last_error == "RuntimeError: falha simulada de rede"
+    assert mgr.status()["last_error"] == "RuntimeError: falha simulada de rede"
+    engine.dispose()

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import logging
 from typing import Any
 
 from apscheduler.schedulers.asyncio import AsyncIOScheduler
@@ -15,6 +16,7 @@ from app.core.config import AppSettings
 from app.services.config_service import atomic_write_validated_json
 from app.services.discovery_service import execute_discovery_run
 
+logger = logging.getLogger(__name__)
 JOB_ID = "periodic_public_discovery"
 
 
@@ -37,6 +39,7 @@ class DiscoverySchedulerManager:
         self.interval_minutes: int = max(15, int(settings.scheduler_default_interval_minutes))
         self.max_requests_budget: int = 80
         self.last_run_summary: dict[str, Any] | None = None
+        self.last_error: str | None = None
         self._scheduler = AsyncIOScheduler(timezone="UTC")
         self._load_persisted_state()
 
@@ -100,11 +103,16 @@ class DiscoverySchedulerManager:
         if self.run_lock.locked():
             return
         async with self.run_lock:
-            self.last_run_summary = await execute_discovery_run(
-                db_engine=self.db_engine,
-                settings=self.settings,
-                max_requests_budget=self.max_requests_budget,
-            )
+            try:
+                self.last_run_summary = await execute_discovery_run(
+                    db_engine=self.db_engine,
+                    settings=self.settings,
+                    max_requests_budget=self.max_requests_budget,
+                )
+                self.last_error = None
+            except Exception as exc:
+                self.last_error = f"{type(exc).__name__}: {exc}"
+                logger.exception("Scheduled discovery run failed")
 
     def configure(
         self,
@@ -141,4 +149,5 @@ class DiscoverySchedulerManager:
             "max_requests_budget": self.max_requests_budget,
             "next_run_time": next_run,
             "last_run_id": (self.last_run_summary or {}).get("id"),
+            "last_error": self.last_error,
         }
