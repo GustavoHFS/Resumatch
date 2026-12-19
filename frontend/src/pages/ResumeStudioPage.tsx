@@ -10,6 +10,7 @@ import {
   IconClose,
   IconDownload,
   IconExternal,
+  IconMinus,
   IconPlus,
   IconSparkles,
   IconTrash,
@@ -56,6 +57,9 @@ export const ResumeStudioPage: React.FC<Props> = ({
   aiConnected,
   initialJob,
   initialJobDescription,
+  focusDescriptionSignal,
+  profile,
+  onOpenProfile,
   onAiConnected,
 }) => {
   const [applications, setApplications] = useState<ApplicationCard[]>([]);
@@ -88,10 +92,36 @@ export const ResumeStudioPage: React.FC<Props> = ({
   const [skillInputs, setSkillInputs] = useState<Record<string, string>>({});
   const [downloadJob, setDownloadJob] = useState<{ id: string; url: string } | null>(null);
 
-  const [zoom, setZoom] = useState<number>(0.72);
+  const [fitMode, setFitMode] = useState<boolean>(true);
+  const [zoom, setZoom] = useState<number>(0.75);
   const [contentFlowPx, setContentFlowPx] = useState<number>(680);
   const iframeRef = useRef<HTMLIFrameElement | null>(null);
+  const stageRef = useRef<HTMLDivElement | null>(null);
+  const descriptionRef = useRef<HTMLTextAreaElement | null>(null);
   const renderSeqRef = useRef<number>(0);
+
+  useEffect(() => {
+    if (!focusDescriptionSignal) return;
+    setShowManualBox(true);
+    const t = window.setTimeout(() => {
+      descriptionRef.current?.focus();
+    }, 60);
+    return () => window.clearTimeout(t);
+  }, [focusDescriptionSignal]);
+
+  useEffect(() => {
+    if (!fitMode) return;
+    const computeFit = () => {
+      const stageEl = stageRef.current;
+      if (!stageEl) return;
+      const availableWidth = Math.max(300, stageEl.clientWidth - 48);
+      const nextFit = Math.min(1.5, Math.max(0.5, Math.round((availableWidth / 794) * 100) / 100));
+      setZoom(nextFit);
+    };
+    computeFit();
+    window.addEventListener('resize', computeFit);
+    return () => window.removeEventListener('resize', computeFit);
+  }, [fitMode, active, previewHtml]);
 
   useEffect(() => {
     if (!active) return;
@@ -314,37 +344,60 @@ export const ResumeStudioPage: React.FC<Props> = ({
       : Math.max(visualSheetPages * A4_HEIGHT_PX, contentFlowPx + marginPx * 2 + 12);
   const limitRuleTopPx = marginPx + contentBudgetPx;
 
+  const eduCount = profile?.education?.length ?? 0;
+  const expCount = profile?.experiences?.length ?? 0;
+  const linkCount = profile?.header?.links?.length ?? 0;
+  const baseIncomplete = Boolean(
+    profile && (!profile.header?.full_name?.trim() || (eduCount === 0 && expCount === 0))
+  );
+
   return (
-    <div className={styles.split}>
+    <div className={styles.page}>
+      <div className={styles.split}>
       {/* LEFT: AI Generator + Collapsible Draft Editor */}
       <div className={styles.leftColumn}>
         {!aiConnected && (
           <GoogleConnectCard connected={false} onStatusChanged={onAiConnected} />
         )}
 
-        <div className={`panel ${styles.generatorCard}`}>
+        <div className={styles.generatorCard}>
           <h2 className={styles.cardTitle}>Adaptar Currículo</h2>
+
+          {profile && (
+            <div className={`${styles.baseSummary} ${baseIncomplete ? styles.baseSummaryWarn : ''}`}>
+              <span>
+                {baseIncomplete
+                  ? 'Base incompleta: adicione nome e ao menos 1 formação ou experiência'
+                  : `Base ativa: ${eduCount} ${eduCount === 1 ? 'formação' : 'formações'} · ${expCount} exp. · ${linkCount} ${linkCount === 1 ? 'link' : 'links'}`}
+              </span>
+              {onOpenProfile && (
+                <button type="button" className={styles.baseEditLink} onClick={onOpenProfile}>
+                  Editar base →
+                </button>
+              )}
+            </div>
+          )}
 
           <div className="field">
             <label className="label">Vaga selecionada</label>
             <select
               className="select"
               value={selectedOpportunityId}
-               onChange={(e) => {
-                 const id = e.target.value;
-                 setSelectedOpportunityId(id);
-                 setManualDescription('');
-                  setDraft(null);
-                  setDownloadJob(null);
-                  const found = applications.find((item) => item.opportunity_id === id)?.job;
-                 if (found) {
-                   setManualTitle(found.title);
-                   setManualCompany(found.company ?? '');
-                 } else {
-                   setManualTitle('');
-                   setManualCompany('');
-                 }
-               }}
+              onChange={(e) => {
+                const id = e.target.value;
+                setSelectedOpportunityId(id);
+                setManualDescription('');
+                setDraft(null);
+                setDownloadJob(null);
+                const found = applications.find((item) => item.opportunity_id === id)?.job;
+                if (found) {
+                  setManualTitle(found.title);
+                  setManualCompany(found.company ?? '');
+                } else {
+                  setManualTitle('');
+                  setManualCompany('');
+                }
+              }}
             >
               <option value="">Colar descrição avulsa abaixo</option>
               {applications.map((card) => (
@@ -355,25 +408,24 @@ export const ResumeStudioPage: React.FC<Props> = ({
             </select>
           </div>
 
-          <div>
-            <button
-              type="button"
-              className={styles.togglePasteBtn}
-              onClick={() => setShowManualBox((v) => !v)}
-            >
-              <span className={`chevron ${showManualBox ? 'chevronOpen' : ''}`}>
-                <IconChevronDown size={14} />
-              </span>
-              <span>
-                {selectedOpportunityId
-                  ? 'Complementar ou editar texto da vaga'
-                  : 'Descrição da vaga'}
-              </span>
-            </button>
-          </div>
+          <button
+            type="button"
+            className={styles.accordionToggleBar}
+            aria-expanded={showManualBox || !selectedOpportunityId}
+            onClick={() => setShowManualBox((v) => !v)}
+          >
+            <span>
+              {selectedOpportunityId
+                ? 'Complementar ou editar texto da vaga'
+                : 'Descrição da vaga'}
+            </span>
+            <span className={`chevron ${showManualBox || !selectedOpportunityId ? 'chevronOpen' : ''}`}>
+              <IconChevronDown size={15} />
+            </span>
+          </button>
 
           {(showManualBox || !selectedOpportunityId) && (
-            <>
+            <div className={styles.manualWrap}>
               <div className={styles.grid2}>
                 <div className="field">
                   <label className="label">Cargo</label>
@@ -395,63 +447,66 @@ export const ResumeStudioPage: React.FC<Props> = ({
                 </div>
               </div>
 
-              <div className="field">
+              <div className={styles.descriptionField}>
                 <label className="label">Descrição e requisitos da vaga</label>
                 <textarea
-                  rows={4}
-                  className="textarea"
+                  ref={descriptionRef}
+                  rows={6}
+                  className={`textarea ${styles.descriptionTextarea}`}
                   placeholder="Cole aqui o texto da vaga..."
                   value={manualDescription}
                   onChange={(e) => setManualDescription(e.target.value)}
                 />
               </div>
-            </>
+            </div>
           )}
 
-          <div className={styles.controlsRow}>
-            <div className="field" style={{ width: 135 }}>
-              <label className="label">Limite de páginas</label>
-              <select
-                className="select"
-                value={maxPages}
-                onChange={(e) => {
-                  const next = Number(e.target.value);
-                  setMaxPages(next);
-                  if (draft) setDraft({ ...draft, max_pages: next, layout_step: 0, compact_mode: false });
-                }}
-              >
-                <option value={1}>1 página</option>
-                <option value={2}>2 páginas</option>
-              </select>
-            </div>
+          <div className={styles.generatorFooter}>
+            <div className={styles.footerRow1}>
+              <div className="field">
+                <label className="label">Limite de páginas</label>
+                <select
+                  className="select"
+                  value={maxPages}
+                  onChange={(e) => {
+                    const next = Number(e.target.value);
+                    setMaxPages(next);
+                    if (draft) setDraft({ ...draft, max_pages: next, layout_step: 0, compact_mode: false });
+                  }}
+                >
+                  <option value={1}>1 página</option>
+                  <option value={2}>2 páginas</option>
+                </select>
+              </div>
 
-            <div className="field" style={{ flex: 1, minWidth: 165 }}>
-              <label className="label">Fonte</label>
-              <select
-                className="select"
-                value={draft?.font_family ?? fontFamily}
-                onChange={(e) => {
-                  const nextFont = e.target.value as ResumeFontFamily;
-                  setFontFamily(nextFont);
-                  if (draft) setDraft({ ...draft, font_family: nextFont, layout_step: 0, compact_mode: false });
-                }}
-              >
-                {FONT_OPTIONS.map((f) => (
-                  <option key={f.value} value={f.value}>
-                    {f.label}
-                  </option>
-                ))}
-              </select>
+              <div className="field">
+                <label className="label">Fonte</label>
+                <select
+                  className="select"
+                  value={draft?.font_family ?? fontFamily}
+                  onChange={(e) => {
+                    const nextFont = e.target.value as ResumeFontFamily;
+                    setFontFamily(nextFont);
+                    if (draft) setDraft({ ...draft, font_family: nextFont, layout_step: 0, compact_mode: false });
+                  }}
+                >
+                  {FONT_OPTIONS.map((f) => (
+                    <option key={f.value} value={f.value}>
+                      {f.label}
+                    </option>
+                  ))}
+                </select>
+              </div>
             </div>
 
             <button
               type="button"
-              className="btnGhost"
+              className={`btn-primary ${styles.generateBtn}`}
               disabled={generating || loadingSelectedJob || !aiConnected}
               onClick={handleGenerate}
             >
-              <IconSparkles size={15} />
-              <span>{generating ? 'Gerando com IA (aguardando resposta do Google)...' : 'Gerar com IA'}</span>
+              <IconSparkles size={16} />
+              <span>{generating ? 'Gerando com IA...' : 'Gerar com IA'}</span>
             </button>
           </div>
         </div>
@@ -1071,34 +1126,65 @@ export const ResumeStudioPage: React.FC<Props> = ({
 
       {/* RIGHT: Live A4 Preview + Download PDF */}
       <div className={styles.rightColumn}>
-        <div className={`panel ${styles.previewBar}`}>
+        <div className={styles.previewBar}>
           <div className={styles.previewMeta}>
-            <span>Folha A4</span>
-            {draft && (
-              <span>
-                ·{' '}
-                {isOverflow
-                  ? 'Conteúdo excede as margens mínimas; revise ou use 2 páginas'
-                  : `Dentro de ${activeMaxPages} página(s)`}
+            <span className={styles.previewTitle}>Folha A4</span>
+            {!draft ? (
+              <span className={styles.statusBadgeWaiting}>Aguardando geração</span>
+            ) : isOverflow ? (
+              <span className={styles.statusBadgeWarn}>
+                Excede {activeMaxPages} {activeMaxPages === 1 ? 'página' : 'páginas'}
+              </span>
+            ) : (
+              <span className={styles.statusBadgeReady}>
+                Pronta · {estimatedPages} {estimatedPages === 1 ? 'página' : 'páginas'}
               </span>
             )}
           </div>
 
           <div className={styles.zoomRow}>
-            {[0.65, 0.72, 0.88].map((z) => (
+            <button
+              type="button"
+              className={`${styles.fitBtn} ${fitMode ? styles.fitBtnActive : ''}`}
+              aria-pressed={fitMode}
+              onClick={() => setFitMode(true)}
+            >
+              Ajustar
+            </button>
+
+            <div className={styles.zoomStepper}>
               <button
-                key={z}
                 type="button"
-                className={`btnSubtle btnSmall ${zoom === z ? styles.zoomBtnActive : ''}`}
-                onClick={() => setZoom(z)}
+                className="btn-icon"
+                aria-label="Diminuir zoom"
+                title="Diminuir zoom"
+                disabled={zoom <= 0.5}
+                onClick={() => {
+                  setFitMode(false);
+                  setZoom((z) => Math.max(0.5, Math.round((z - 0.1) * 10) / 10));
+                }}
               >
-                {Math.round(z * 100)}%
+                <IconMinus size={14} />
               </button>
-            ))}
+              <span className={styles.zoomPercent}>{Math.round(zoom * 100)}%</span>
+              <button
+                type="button"
+                className="btn-icon"
+                aria-label="Aumentar zoom"
+                title="Aumentar zoom"
+                disabled={zoom >= 1.5}
+                onClick={() => {
+                  setFitMode(false);
+                  setZoom((z) => Math.min(1.5, Math.round((z + 0.1) * 10) / 10));
+                }}
+              >
+                <IconPlus size={14} />
+              </button>
+            </div>
 
             <button
               type="button"
-              className="btnGhost"
+              className="btn-primary"
               disabled={!draft || exporting}
               onClick={handleExportAndDownload}
             >
@@ -1108,11 +1194,37 @@ export const ResumeStudioPage: React.FC<Props> = ({
           </div>
         </div>
 
-        <div className={styles.stage}>
+        <div
+          ref={stageRef}
+          className={`${styles.stage} ${!previewHtml ? styles.stageEmpty : ''}`}
+        >
           {!previewHtml ? (
-            <div className={styles.emptyStage}>
-              Selecione uma vaga ou cole a descrição à esquerda e clique em{' '}
-              <strong>Gerar com IA</strong> para visualizar e editar sua Folha A4 ao vivo.
+            <div className={styles.a4Wireframe}>
+              <div className={styles.wireHeader}>
+                <div className={`${styles.wireBar} ${styles.wireBarTitle}`} />
+                <div className={`${styles.wireBar} ${styles.wireBarShort}`} />
+              </div>
+              <div className={styles.wireSection}>
+                <div className={`${styles.wireBar} ${styles.wireBarShort}`} />
+                <div className={styles.wireBar} />
+                <div className={`${styles.wireBar} ${styles.wireBarMed}`} />
+              </div>
+              <div className={styles.wireSection}>
+                <div className={`${styles.wireBar} ${styles.wireBarShort}`} />
+                <div className={styles.wireBar} />
+                <div className={styles.wireBar} />
+                <div className={`${styles.wireBar} ${styles.wireBarMed}`} />
+              </div>
+              <div className={styles.wireSection}>
+                <div className={`${styles.wireBar} ${styles.wireBarShort}`} />
+                <div className={`${styles.wireBar} ${styles.wireBarMed}`} />
+              </div>
+              <div className={styles.wireOverlay}>
+                <p className={styles.wireMessage}>
+                  Selecione uma vaga ou cole a descrição à esquerda e clique em{' '}
+                  <strong>Gerar com IA</strong> para visualizar e editar sua Folha A4 ao vivo.
+                </p>
+              </div>
             </div>
           ) : (
             <div
@@ -1145,6 +1257,7 @@ export const ResumeStudioPage: React.FC<Props> = ({
             </div>
           )}
         </div>
+      </div>
       </div>
     </div>
   );
