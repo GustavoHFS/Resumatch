@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { api } from './api/client';
 import styles from './App.module.css';
 import {
@@ -43,6 +43,47 @@ export const App: React.FC = () => {
   const [studioJob, setStudioJob] = useState<JobListItem | null>(null);
   const [studioJobDescription, setStudioJobDescription] = useState<string>('');
   const [studioFocusDescription, setStudioFocusDescription] = useState<number>(0);
+
+  const navRef = useRef<HTMLElement | null>(null);
+  const tabRefs = useRef<Record<NavTab, HTMLButtonElement | null>>({
+    jobs: null,
+    applications: null,
+    studio: null,
+    profile: null,
+  });
+  const [indicator, setIndicator] = useState<{ left: number; width: number; ready: boolean }>({
+    left: 0,
+    width: 0,
+    ready: false,
+  });
+
+  const updateIndicator = useCallback(() => {
+    const activeEl = tabRefs.current[activeTab];
+    if (!activeEl) return;
+    setIndicator({
+      left: activeEl.offsetLeft,
+      width: activeEl.offsetWidth,
+      ready: true,
+    });
+  }, [activeTab]);
+
+  useLayoutEffect(() => {
+    updateIndicator();
+  }, [updateIndicator, activeAppsCount]);
+
+  useEffect(() => {
+    window.addEventListener('resize', updateIndicator);
+    const navEl = navRef.current;
+    if (!navEl || typeof ResizeObserver === 'undefined') {
+      return () => window.removeEventListener('resize', updateIndicator);
+    }
+    const ro = new ResizeObserver(() => updateIndicator());
+    ro.observe(navEl);
+    return () => {
+      window.removeEventListener('resize', updateIndicator);
+      ro.disconnect();
+    };
+  }, [updateIndicator]);
 
   const refreshHealth = useCallback(() => {
     api
@@ -128,16 +169,10 @@ export const App: React.FC = () => {
 
   const handleProfileSaved = useCallback((updated: MasterProfile) => setProfile(updated), []);
 
-  const isFormWidth = activeTab === 'profile';
-
   return (
     <div className={styles.appShell}>
       <header className={styles.topBar}>
-        <div
-          className={`${styles.topBarInner} ${
-            isFormWidth ? styles.containerForm : styles.containerWorkspace
-          }`}
-        >
+        <div className={styles.topBarInner}>
           <button
             type="button"
             className={styles.wordmark}
@@ -153,10 +188,13 @@ export const App: React.FC = () => {
             <span className={styles.wordmarkText}>Resumatch</span>
           </button>
 
-          <nav className={styles.navLinks} aria-label="Navegação principal">
+          <nav ref={navRef} className={styles.navLinks} aria-label="Navegação principal">
             {NAV_ITEMS.map(({ key, label, Icon }) => (
               <button
                 key={key}
+                ref={(el) => {
+                  tabRefs.current[key] = el;
+                }}
                 type="button"
                 className={`${styles.navLink} ${
                   activeTab === key ? styles.navLinkActive : ''
@@ -172,6 +210,15 @@ export const App: React.FC = () => {
                 )}
               </button>
             ))}
+            <span
+              className={styles.tabIndicator}
+              aria-hidden="true"
+              style={{
+                transform: `translateX(${indicator.left}px)`,
+                width: `${indicator.width}px`,
+                opacity: indicator.ready ? 1 : 0,
+              }}
+            />
           </nav>
 
           <div className={styles.rightSlot}>
@@ -191,13 +238,18 @@ export const App: React.FC = () => {
       <main className={styles.mainContent}>
         <div className={styles.pageStage}>
           {activeTab === 'jobs' && (
-            <JobsPage
-              onAdaptJob={handleAdaptJob}
-              onApplicationsChanged={refreshActiveAppsCount}
-            />
+            <div className={styles.tabPanelActive}>
+              <JobsPage
+                onAdaptJob={handleAdaptJob}
+                onApplicationsChanged={refreshActiveAppsCount}
+              />
+            </div>
           )}
 
-          <div hidden={activeTab !== 'studio'}>
+          <div
+            hidden={activeTab !== 'studio'}
+            className={activeTab === 'studio' ? styles.tabPanelActive : undefined}
+          >
             <ResumeStudioPage
               active={activeTab === 'studio'}
               aiConnected={Boolean(health?.ai_connected)}
@@ -212,13 +264,18 @@ export const App: React.FC = () => {
           </div>
 
           {activeTab === 'applications' && (
-            <ApplicationsKanbanPage
-              onAdaptJob={handleAdaptJob}
-              onActiveCountChange={setActiveAppsCount}
-            />
+            <div className={styles.tabPanelActive}>
+              <ApplicationsKanbanPage
+                onAdaptJob={handleAdaptJob}
+                onActiveCountChange={setActiveAppsCount}
+              />
+            </div>
           )}
 
-          <div hidden={activeTab !== 'profile'}>
+          <div
+            hidden={activeTab !== 'profile'}
+            className={activeTab === 'profile' ? styles.tabPanelActive : undefined}
+          >
             <BaseResumePage
               profile={profile}
               onProfileSaved={handleProfileSaved}

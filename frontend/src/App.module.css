@@ -1,7 +1,7 @@
 @keyframes pageEnter {
   from {
     opacity: 0;
-    transform: translateY(5px);
+    transform: translateY(6px);
   }
   to {
     opacity: 1;
@@ -30,19 +30,10 @@
 .topBarInner {
   width: 100%;
   height: 100%;
-  margin: 0 auto;
   padding-inline: var(--page-pad-x);
   display: grid;
   grid-template-columns: 1fr auto 1fr;
   align-items: center;
-}
-
-.containerWorkspace {
-  max-width: var(--container-workspace);
-}
-
-.containerForm {
-  max-width: var(--container-form);
 }
 
 @media (max-width: 820px) {
@@ -89,6 +80,7 @@
 }
 
 .navLinks {
+  position: relative;
   display: flex;
   align-items: center;
   gap: 24px;
@@ -107,7 +99,6 @@
   height: 100%;
   background: transparent;
   border: none;
-  border-bottom: 2px solid transparent;
   padding: 0 4px;
   font-size: 13.5px;
   font-weight: 500;
@@ -116,7 +107,7 @@
   align-items: center;
   gap: 7px;
   white-space: nowrap;
-  transition: color 140ms ease, border-color 140ms ease;
+  transition: color 140ms ease;
 }
 
 .navLink:hover {
@@ -125,8 +116,22 @@
 
 .navLinkActive {
   color: var(--text-primary);
-  border-bottom-color: var(--text-primary);
   font-weight: 600;
+}
+
+.tabIndicator {
+  position: absolute;
+  bottom: 0;
+  left: 0;
+  height: 2px;
+  border-radius: 2px 2px 0 0;
+  background: var(--text-primary);
+  pointer-events: none;
+  transition:
+    transform 240ms cubic-bezier(0.22, 1, 0.36, 1),
+    width 240ms cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 160ms ease;
+  will-change: transform, width;
 }
 
 .navBadge {
@@ -196,5 +201,18 @@
 }
 
 .pageStage {
-  animation: pageEnter 180ms var(--ease-out-smooth);
+  width: 100%;
+}
+
+.tabPanelActive {
+  animation: pageEnter 220ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .tabIndicator {
+    transition: none;
+  }
+  .tabPanelActive {
+    animation: none;
+  }
 }
