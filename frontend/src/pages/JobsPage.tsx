@@ -2,12 +2,15 @@ import React, { useCallback, useEffect, useState } from 'react';
 import { api, SERVER_DISCONNECTED_MESSAGE } from '../api/client';
 import { handleExternalLinkClick } from '../utils/externalLinks';
 import {
+  IconAlertTriangle,
+  IconCheck,
   IconClose,
   IconExternal,
   IconPlus,
   IconSearch,
   IconSparkles,
 } from '../components/Icons';
+import { useToast } from '../components/Toast';
 import type {
   AssistedImportPayload,
   JobDetailResponse,
@@ -41,9 +44,16 @@ const AREA_OPTIONS = [
   { value: 'cybersec', label: 'Redes & Segurança' },
 ];
 
+function normalizeLocationDisplay(rawLocation: string | null | undefined): string {
+  const loc = (rawLocation || '').trim();
+  if (!loc) return '';
+  const cleaned = loc.replace(/,\s*Brasil$/i, '').replace(/,\s*Pernambuco$/i, ', PE').trim();
+  return cleaned;
+}
+
 function buildJobMeta(job: JobListItem): string {
   const parts: string[] = [job.company || 'Empresa não informada'];
-  const location = (job.location || '').trim();
+  const location = normalizeLocationDisplay(job.location);
   const normalizedLocation = location
     .normalize('NFD')
     .replace(/[\u0300-\u036f]/g, '')
@@ -61,7 +71,77 @@ function buildJobMeta(job: JobListItem): string {
   return parts.join(' · ');
 }
 
-export const JobsPage: React.FC<Props> = ({ onAdaptJob }) => {
+function isRecentUnderTwoHours(job: JobListItem): boolean {
+  const label = (job.published_ago || '').trim().toLowerCase();
+  if (!label) return false;
+  if (/\b(agora|instante|min|minuto|minutos)\b/.test(label)) return true;
+  const hourMatch = label.match(/(?:h[aá]\s+)?(\d+)\s*(?:h|hora|horas)\b/);
+  if (hourMatch) {
+    const hours = Number(hourMatch[1]);
+    return Number.isFinite(hours) && hours < 2;
+  }
+  if (label.includes('1 hora')) return true;
+  return false;
+}
+
+function stripDuplicateLeadingLines(job: {
+  title?: string;
+  company?: string | null;
+  location?: string | null;
+  description_text?: string;
+}): string {
+  const raw = (job.description_text || '').trim();
+  if (!raw) return '';
+  const titleNorm = (job.title || '').trim().toLowerCase();
+  const companyNorm = (job.company || '').trim().toLowerCase();
+  const locationNorm = (job.location || '').trim().toLowerCase();
+
+  const lines = raw.split(/\r?\n/);
+  let idx = 0;
+  while (idx < lines.length) {
+    const line = lines[idx].trim();
+    if (!line) {
+      idx += 1;
+      continue;
+    }
+    const lower = line.toLowerCase();
+    const isTitleRepeat = Boolean(titleNorm && lower === titleNorm);
+    const isCompanyLine =
+      /^empresa\s*:/i.test(line) &&
+      (!companyNorm || lower.replace(/^empresa\s*:\s*/i, '').trim() === companyNorm);
+    const isLocationLine =
+      /^localidade\s*:/i.test(line) &&
+      (!locationNorm || lower.replace(/^localidade\s*:\s*/i, '').trim() === locationNorm);
+    if (isTitleRepeat || isCompanyLine || isLocationLine) {
+      idx += 1;
+      continue;
+    }
+    break;
+  }
+  return lines.slice(idx).join('\n').trim();
+}
+
+export function isIncompleteJobDescription(job: {
+  title?: string;
+  company?: string | null;
+  location?: string | null;
+  description_text?: string;
+}): boolean {
+  const cleaned = stripDuplicateLeadingLines(job);
+  if (!cleaned) return true;
+  const wordCount = cleaned.split(/\s+/).filter(Boolean).length;
+  return cleaned.length < 120 || wordCount < 20;
+}
+
+const isValidPortalUrl = (url: string | null | undefined): boolean => {
+  if (!url) return false;
+  if (url.startsWith('https://manual.resumatch.local/')) return false;
+  if (url.includes('vaga-manual.local')) return false;
+  return true;
+};
+
+export const JobsPage: React.FC<Props> = ({ onAdaptJob, onApplicationsChanged }) => {
+  const { showToast } = useToast();
   const [jobs, setJobs] = useState<JobListItem[]>([]);
   const [loading, setLoading] = useState(false);
   const [searchingSources, setSearchingSources] = useState(false);
@@ -77,13 +157,16 @@ export const JobsPage: React.FC<Props> = ({ onAdaptJob }) => {
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [detail, setDetail] = useState<JobDetailResponse | null>(null);
   const [loadingDetail, setLoadingDetail] = useState(false);
+  const [savedAppIds, setSavedAppIds] = useState<Set<string>>(new Set());
 
   const [notice, setNotice] = useState<string | null>(null);
   useEffect(() => {
-    const clear = () => setNotice((current) => current === SERVER_DISCONNECTED_MESSAGE ? null : current);
+    const clear = () =>
+      setNotice((current) => (current === SERVER_DISCONNECTED_MESSAGE ? null : current));
     window.addEventListener('resumatch:api-connected', clear);
     return () => window.removeEventListener('resumatch:api-connected', clear);
   }, []);
+
   const [showPasteModal, setShowPasteModal] = useState(false);
   const [savingPaste, setSavingPaste] = useState(false);
   const [pasteForm, setPasteForm] = useState<AssistedImportPayload>({
@@ -100,26 +183,45 @@ export const JobsPage: React.FC<Props> = ({ onAdaptJob }) => {
     return () => window.clearTimeout(timer);
   }, [search]);
 
-  const loadJobs = useCallback(async (signal?: AbortSignal) => {
-    setLoading(true);
-    try {
-      const res = await api.getJobs({
-        search: debouncedSearch || undefined,
-        recency: recencyFilter,
-        area_id: areaFilter || undefined,
-        include_remote: remoteActive ? undefined : false,
-        limit: 100,
-      }, signal);
-      if (signal?.aborted) return;
-      setJobs(res.items);
-      setSelectedId((current) => res.items.some((j) => j.id === current)
-        ? current : res.items[0]?.id ?? null);
-    } catch (err) {
-      if (!signal?.aborted) setNotice(err instanceof Error ? err.message : 'Não foi possível carregar as vagas.');
-    } finally {
-      if (!signal?.aborted) setLoading(false);
-    }
-  }, [debouncedSearch, recencyFilter, areaFilter, remoteActive]);
+  useEffect(() => {
+    api
+      .listApplications()
+      .then((res) => {
+        const ids = new Set((res.items || []).map((item) => item.opportunity_id));
+        setSavedAppIds(ids);
+      })
+      .catch(() => {});
+  }, []);
+
+  const loadJobs = useCallback(
+    async (signal?: AbortSignal) => {
+      setLoading(true);
+      try {
+        const res = await api.getJobs(
+          {
+            search: debouncedSearch || undefined,
+            recency: recencyFilter,
+            area_id: areaFilter || undefined,
+            include_remote: remoteActive ? undefined : false,
+            limit: 100,
+          },
+          signal
+        );
+        if (signal?.aborted) return;
+        setJobs(res.items);
+        setSelectedId((current) =>
+          res.items.some((j) => j.id === current) ? current : res.items[0]?.id ?? null
+        );
+      } catch (err) {
+        if (!signal?.aborted) {
+          setNotice(err instanceof Error ? err.message : 'Não foi possível carregar as vagas.');
+        }
+      } finally {
+        if (!signal?.aborted) setLoading(false);
+      }
+    },
+    [debouncedSearch, recencyFilter, areaFilter, remoteActive]
+  );
 
   useEffect(() => {
     const controller = new AbortController();
@@ -149,11 +251,6 @@ export const JobsPage: React.FC<Props> = ({ onAdaptJob }) => {
       const updated: SearchCriteria = { ...current, include_remote: next };
       await api.saveCriteria(updated);
       setCriteria(updated);
-      setNotice(
-        next
-          ? 'Vagas remotas ativadas nas próximas buscas.'
-          : 'Vagas remotas ocultadas nas próximas buscas.'
-      );
     } catch (err) {
       setRemoteActive(!next);
       setNotice(err instanceof Error ? err.message : 'Não foi possível salvar a preferência.');
@@ -194,11 +291,13 @@ export const JobsPage: React.FC<Props> = ({ onAdaptJob }) => {
     setNotice(null);
     try {
       const res = await api.runDiscoveryNow(80);
-      setNotice(
-        res.new_count > 0
-          ? `${res.new_count} nova(s) vaga(s) recente(s) encontrada(s).`
-          : `Busca concluída (${res.unique_count} vagas recentes verificadas, nenhuma nova).`
-      );
+      showToast({
+        message:
+          res.new_count > 0
+            ? `${res.new_count} nova(s) vaga(s) recente(s) encontrada(s).`
+            : `Busca concluída (${res.unique_count} vagas verificadas, nenhuma nova).`,
+        tone: res.new_count > 0 ? 'success' : 'neutral',
+      });
       await loadJobs();
     } catch (err) {
       setNotice(err instanceof Error ? err.message : 'Erro ao buscar vagas.');
@@ -210,7 +309,9 @@ export const JobsPage: React.FC<Props> = ({ onAdaptJob }) => {
   const handleSaveToApplications = async (opportunityId: string) => {
     try {
       await api.enqueueApplication(opportunityId);
-      setNotice('Vaga adicionada em Candidaturas.');
+      setSavedAppIds((prev) => new Set(prev).add(opportunityId));
+      onApplicationsChanged?.();
+      showToast({ message: 'Vaga salva em Candidaturas', tone: 'success' });
     } catch (err) {
       setNotice(err instanceof Error ? err.message : 'Erro ao salvar candidatura.');
     }
@@ -222,10 +323,18 @@ export const JobsPage: React.FC<Props> = ({ onAdaptJob }) => {
     setSavingPaste(true);
     try {
       const normalizedUrl = pasteForm.url.trim();
-      const textLines = pasteForm.description.split('\n').map((line) => line.trim()).filter(Boolean);
-      const inferredTitle = textLines.find((line) => /^(?:cargo|vaga|título)\s*:/i.test(line))
-        ?.replace(/^[^:]+:\s*/, '') || textLines[0]?.slice(0, 180) || 'Vaga colada';
-      const inferredCompany = textLines.find((line) => /^empresa\s*:/i.test(line))
+      const textLines = pasteForm.description
+        .split('\n')
+        .map((line) => line.trim())
+        .filter(Boolean);
+      const inferredTitle =
+        textLines
+          .find((line) => /^(?:cargo|vaga|título)\s*:/i.test(line))
+          ?.replace(/^[^:]+:\s*/, '') ||
+        textLines[0]?.slice(0, 180) ||
+        'Vaga colada';
+      const inferredCompany = textLines
+        .find((line) => /^empresa\s*:/i.test(line))
         ?.replace(/^[^:]+:\s*/, '');
       const res = await api.importAssistedJob({
         ...pasteForm,
@@ -249,9 +358,13 @@ export const JobsPage: React.FC<Props> = ({ onAdaptJob }) => {
       await loadJobs();
       if (adapt) {
         const selected = await api.getJobDetail(res.opportunity_id);
-        await onAdaptJob(selected.opportunity, selected.opportunity.description_text || pasteForm.description);
+        await onAdaptJob(
+          selected.opportunity,
+          selected.opportunity.description_text || pasteForm.description
+        );
+      } else {
+        showToast({ message: 'Vaga adicionada à lista', tone: 'success' });
       }
-      setNotice('Vaga adicionada à lista.');
     } catch (err) {
       setNotice(err instanceof Error ? err.message : 'Verifique os dados da vaga colada.');
     } finally {
@@ -260,10 +373,19 @@ export const JobsPage: React.FC<Props> = ({ onAdaptJob }) => {
   };
 
   const matchedSkills = detail?.analysis?.matched_skills ?? [];
+  const cleanedDescription = detail ? stripDuplicateLeadingLines(detail.opportunity) : '';
+  const incompleteDescription = detail ? isIncompleteJobDescription(detail.opportunity) : false;
+  const isDetailSaved = Boolean(detail && savedAppIds.has(detail.opportunity.id));
+  const detailHasUrl = Boolean(detail && isValidPortalUrl(detail.opportunity.original_url));
+
+  const countLabel =
+    visibleJobs.length === 1
+      ? '1 vaga encontrada'
+      : `${visibleJobs.length} vagas encontradas`;
 
   return (
     <div className={styles.page}>
-      {/* Compact Editorial Toolbar */}
+      {/* Single-row desktop toolbar */}
       <div className={styles.toolbar}>
         <div className={styles.searchWrap}>
           <span className={styles.searchIcon}>
@@ -275,10 +397,21 @@ export const JobsPage: React.FC<Props> = ({ onAdaptJob }) => {
             value={search}
             onChange={(e) => setSearch(e.target.value)}
           />
+          {search && (
+            <button
+              type="button"
+              className={styles.clearSearchBtn}
+              aria-label="Limpar busca"
+              title="Limpar busca"
+              onClick={() => setSearch('')}
+            >
+              <IconClose size={13} />
+            </button>
+          )}
         </div>
 
         <select
-          className="select"
+          className={`select ${styles.toolbarSelect}`}
           value={recencyFilter}
           onChange={(e) => setRecencyFilter(e.target.value)}
           aria-label="Filtrar por data de publicação"
@@ -291,7 +424,7 @@ export const JobsPage: React.FC<Props> = ({ onAdaptJob }) => {
         </select>
 
         <select
-          className="select"
+          className={`select ${styles.toolbarSelect}`}
           value={areaFilter}
           onChange={(e) => setAreaFilter(e.target.value)}
           aria-label="Filtrar por área"
@@ -305,33 +438,42 @@ export const JobsPage: React.FC<Props> = ({ onAdaptJob }) => {
 
         <button
           type="button"
-          className="btnSubtle"
+          className={`${styles.remotePill} ${remoteActive ? styles.remotePillActive : ''}`}
           aria-pressed={remoteActive}
           disabled={savingRemote}
           onClick={() => void handleToggleRemote()}
           title="Incluir ou ocultar vagas remotas na lista e nas próximas buscas"
         >
-          <span>{remoteActive ? 'Vagas Remotas: Ativas' : 'Vagas Remotas: Ocultas'}</span>
+          <span className={styles.remoteDot} aria-hidden="true" />
+          <span>{remoteActive ? 'Incluir remotas' : 'Ocultar remotas'}</span>
         </button>
 
         <button
           type="button"
-          className="btnSubtle"
+          className="btn-secondary"
           disabled={searchingSources}
-          onClick={handleRunDiscovery}
+          onClick={() => void handleRunDiscovery()}
         >
-          <IconSearch size={15} />
-          <span>{searchingSources ? 'Buscando...' : 'Buscar Vagas'}</span>
+          <span>{searchingSources ? 'Buscando...' : 'Buscar'}</span>
         </button>
 
         <button
           type="button"
-          className="btnGhost"
+          className="btn-secondary"
           onClick={() => setShowPasteModal(true)}
         >
-          <IconPlus size={15} />
+          <IconPlus size={14} />
           <span>Colar Vaga</span>
         </button>
+      </div>
+
+      {/* Results metadata bar */}
+      <div className={styles.metaBar}>
+        <div className={styles.metaLeft}>
+          <span>{loading || searchingSources ? 'Atualizando vagas...' : countLabel}</span>
+          <span className={styles.metaSep}>·</span>
+          <span>Filtros aplicados ao vivo</span>
+        </div>
       </div>
 
       {notice && (
@@ -339,49 +481,78 @@ export const JobsPage: React.FC<Props> = ({ onAdaptJob }) => {
           <span>{notice}</span>
           <button
             type="button"
-            className="iconBtn"
+            className="btn-icon"
             onClick={() => setNotice(null)}
             aria-label="Fechar aviso"
+            title="Fechar aviso"
           >
             <IconClose size={15} />
           </button>
         </div>
       )}
 
-      {/* Editorial List + Clean Side Panel */}
+      {/* Master-Detail Split */}
       <div className={styles.split}>
-        <div className={`panel ${styles.listPanel}`}>
-          {loading && visibleJobs.length === 0 ? (
-            <div className={styles.empty}>Carregando vagas...</div>
+        <div className={styles.listPanel}>
+          {searchingSources || (loading && visibleJobs.length === 0) ? (
+            Array.from({ length: 5 }).map((_, i) => (
+              <div key={i} className={styles.skeletonCard} aria-hidden="true">
+                <div className={styles.skeletonLine} style={{ width: '72%' }} />
+                <div className={styles.skeletonLine} style={{ width: '48%', height: 10 }} />
+              </div>
+            ))
           ) : visibleJobs.length === 0 ? (
-            <div className={styles.empty}>
+            <div className={`panel ${styles.empty}`}>
               <p>Nenhuma vaga listada para este filtro.</p>
-              <button type="button" className="btnSubtle" onClick={() => {
-                setSearch(''); setAreaFilter(''); setRecencyFilter('14d');
-              }}>Limpar filtros</button>
-              <button type="button" className="btnGhost" onClick={() => void handleRunDiscovery()}>Buscar novas vagas</button>
+              <div className={styles.emptyActions}>
+                <button
+                  type="button"
+                  className="btn-secondary"
+                  onClick={() => {
+                    setSearch('');
+                    setAreaFilter('');
+                    setRecencyFilter('14d');
+                  }}
+                >
+                  Limpar filtros
+                </button>
+                <button
+                  type="button"
+                  className="btn-primary"
+                  onClick={() => void handleRunDiscovery()}
+                >
+                  Buscar novas vagas
+                </button>
+              </div>
             </div>
           ) : (
-            visibleJobs.map((job) => (
-              <button
-                key={job.id}
-                type="button"
-                className={`${styles.jobItem} ${
-                  selectedId === job.id ? styles.jobItemActive : ''
-                }`}
-                onClick={() => setSelectedId(job.id)}
-              >
-                <div className={styles.jobRowTop}>
-                  <span className={styles.jobTitle}>{job.title}</span>
-                  <span className={styles.publishedBadge}>{job.published_ago}</span>
-                </div>
-                <div className={styles.jobSub}>{buildJobMeta(job)}</div>
-              </button>
-            ))
+            visibleJobs.map((job) => {
+              const isRecent = isRecentUnderTwoHours(job);
+              return (
+                <button
+                  key={job.id}
+                  type="button"
+                  className={`${styles.jobItem} ${
+                    selectedId === job.id ? styles.jobItemActive : ''
+                  }`}
+                  onClick={() => setSelectedId(job.id)}
+                >
+                  <div className={styles.jobRowTop}>
+                    <span className={styles.jobTitle}>{job.title}</span>
+                    {job.published_ago && (
+                      <span className={isRecent ? styles.badgeRecent : styles.badgeNeutral}>
+                        {job.published_ago}
+                      </span>
+                    )}
+                  </div>
+                  <div className={styles.jobSub}>{buildJobMeta(job)}</div>
+                </button>
+              );
+            })
           )}
         </div>
 
-        <div className={`panel ${styles.detailPanel}`}>
+        <div className={styles.detailPanel}>
           {loadingDetail ? (
             <div className={styles.empty}>Carregando detalhes...</div>
           ) : !detail ? (
@@ -392,7 +563,15 @@ export const JobsPage: React.FC<Props> = ({ onAdaptJob }) => {
                 <h2 className={styles.detailTitle}>{detail.opportunity.title}</h2>
                 <div className={styles.detailMeta}>
                   {detail.opportunity.published_ago && (
-                    <span className={styles.publishedBadge}>{detail.opportunity.published_ago}</span>
+                    <span
+                      className={
+                        isRecentUnderTwoHours(detail.opportunity)
+                          ? styles.badgeRecent
+                          : styles.badgeNeutral
+                      }
+                    >
+                      {detail.opportunity.published_ago}
+                    </span>
                   )}
                   <span>{buildJobMeta(detail.opportunity)}</span>
                 </div>
@@ -400,10 +579,14 @@ export const JobsPage: React.FC<Props> = ({ onAdaptJob }) => {
                 <div className={styles.ctaRow}>
                   <button
                     type="button"
-                    className={`btnGhost ${styles.primaryButton}`}
+                    className="btn-primary"
                     onClick={() =>
-                      void onAdaptJob(detail.opportunity, detail.opportunity.description_text || '')
-                        .catch((err) => setNotice(err instanceof Error ? err.message : 'Erro ao salvar candidatura.'))
+                      void onAdaptJob(
+                        detail.opportunity,
+                        cleanedDescription || detail.opportunity.description_text || ''
+                      ).catch((err) =>
+                        setNotice(err instanceof Error ? err.message : 'Erro ao salvar candidatura.')
+                      )
                     }
                   >
                     <IconSparkles size={15} />
@@ -412,18 +595,20 @@ export const JobsPage: React.FC<Props> = ({ onAdaptJob }) => {
 
                   <button
                     type="button"
-                    className="btnSubtle"
+                    className="btn-secondary"
+                    disabled={isDetailSaved}
                     onClick={() => void handleSaveToApplications(detail.opportunity.id)}
                   >
-                    Salvar em Candidaturas
+                    {isDetailSaved && <IconCheck size={14} />}
+                    <span>{isDetailSaved ? 'Salvo' : 'Salvar em Candidaturas'}</span>
                   </button>
 
-                  {detail.opportunity.original_url && (
+                  {detailHasUrl && (
                     <a
                       href={detail.opportunity.original_url}
                       onClick={(e) => handleExternalLinkClick(e, detail.opportunity.original_url)}
                       rel="noreferrer"
-                      className="btnSubtle"
+                      className="btn-ghost"
                     >
                       <span>Link original</span>
                       <IconExternal size={14} />
@@ -445,10 +630,48 @@ export const JobsPage: React.FC<Props> = ({ onAdaptJob }) => {
                 </div>
               )}
 
-              {detail.opportunity.description_text ? (
-                <div className={styles.descriptionText}>{detail.opportunity.description_text}</div>
+              {incompleteDescription ? (
+                <div className={styles.warningCallout} role="status">
+                  <div className={styles.warningHead}>
+                    <span className={styles.warningIcon}>
+                      <IconAlertTriangle size={16} />
+                    </span>
+                    <span>
+                      Descrição incompleta capturada do portal. Cole o texto completo no Estúdio
+                      antes de gerar com IA para evitar um currículo genérico.
+                    </span>
+                  </div>
+                  <div className={styles.warningActions}>
+                    <button
+                      type="button"
+                      className="btn-secondary btnSmall"
+                      onClick={() =>
+                        void onAdaptJob(
+                          detail.opportunity,
+                          cleanedDescription || detail.opportunity.description_text || '',
+                          { focusDescription: true }
+                        ).catch((err) =>
+                          setNotice(err instanceof Error ? err.message : 'Erro ao abrir o Estúdio.')
+                        )
+                      }
+                    >
+                      Colar texto completo
+                    </button>
+                    {detailHasUrl && (
+                      <a
+                        href={detail.opportunity.original_url}
+                        onClick={(e) => handleExternalLinkClick(e, detail.opportunity.original_url)}
+                        rel="noreferrer"
+                        className="btn-ghost btnSmall"
+                      >
+                        <span>Ver no portal</span>
+                        <IconExternal size={13} />
+                      </a>
+                    )}
+                  </div>
+                </div>
               ) : (
-                <div className={styles.empty}>Sem texto completo salvo para este anúncio.</div>
+                <div className={styles.descriptionText}>{cleanedDescription}</div>
               )}
             </>
           )}
@@ -467,9 +690,10 @@ export const JobsPage: React.FC<Props> = ({ onAdaptJob }) => {
               <h2 className="modalTitle">Colar Vaga</h2>
               <button
                 type="button"
-                className="iconBtn"
+                className="btn-icon"
                 onClick={() => setShowPasteModal(false)}
                 aria-label="Fechar"
+                title="Fechar"
               >
                 <IconClose size={16} />
               </button>
@@ -533,15 +757,15 @@ export const JobsPage: React.FC<Props> = ({ onAdaptJob }) => {
             <div className="modalFooter">
               <button
                 type="button"
-                className="btnSubtle"
+                className="btn-secondary"
                 onClick={() => setShowPasteModal(false)}
               >
                 Cancelar
               </button>
-              <button type="submit" value="add" className="btnSubtle" disabled={savingPaste}>
+              <button type="submit" value="add" className="btn-secondary" disabled={savingPaste}>
                 {savingPaste ? 'Salvando...' : 'Adicionar Vaga'}
               </button>
-              <button type="submit" value="adapt" className={`btnGhost ${styles.primaryButton}`} disabled={savingPaste}>
+              <button type="submit" value="adapt" className="btn-primary" disabled={savingPaste}>
                 Adicionar e Adaptar Currículo
               </button>
             </div>
