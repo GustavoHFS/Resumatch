@@ -5,14 +5,16 @@ import { GoogleConnectCard } from '../components/GoogleConnectCard';
 import {
   IconArrowDown,
   IconArrowUp,
+  IconCheck,
   IconChevronDown,
   IconClose,
   IconDownload,
+  IconExternal,
   IconPlus,
   IconSparkles,
   IconTrash,
 } from '../components/Icons';
-import type { ApplicationCard, JobListItem, ResumeDraft, ResumeFontFamily, SectionKind } from '../types/api';
+import type { ApplicationCard, JobListItem, MasterProfile, ResumeDraft, ResumeFontFamily, SectionKind } from '../types/api';
 import styles from './ResumeStudioPage.module.css';
 import { EducationOrderButtons } from '../components/EducationOrderButtons';
 
@@ -21,7 +23,11 @@ interface Props {
   aiConnected: boolean;
   initialJob: JobListItem | null;
   initialJobDescription: string;
+  focusDescriptionSignal?: number;
+  profile?: MasterProfile | null;
+  onOpenProfile?: () => void;
   onAiConnected: () => void;
+  onApplicationsChanged?: () => void;
 }
 
 const A4_HEIGHT_PX = 1122.5;
@@ -472,7 +478,8 @@ export const ResumeStudioPage: React.FC<Props> = ({
                 onClick={(e) => handleExternalLinkClick(e, downloadJob.url)}
                 rel="noreferrer"
               >
-                Abrir Vaga ↗
+                <span>Abrir Vaga</span>
+                <IconExternal size={13} />
               </a>
             )}
             <button type="button" className="btnGhost btnSmall" onClick={async () => {
@@ -481,7 +488,10 @@ export const ResumeStudioPage: React.FC<Props> = ({
                 setNotice('Candidatura marcada como enviada.');
                 setDownloadJob(null);
               } catch (err) { setNotice(err instanceof Error ? err.message : 'Não foi possível marcar a candidatura.'); }
-            }}>Já enviei ✓</button>
+            }}>
+              <IconCheck size={14} />
+              <span>Já enviei</span>
+            </button>
           </div>
         )}
 

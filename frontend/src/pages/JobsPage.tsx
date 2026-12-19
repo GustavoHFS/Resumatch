@@ -17,7 +17,12 @@ import type {
 import styles from './JobsPage.module.css';
 
 interface Props {
-  onAdaptJob: (job: JobListItem, descriptionText: string) => Promise<void>;
+  onAdaptJob: (
+    job: JobListItem,
+    descriptionText: string,
+    opts?: { focusDescription?: boolean }
+  ) => Promise<void>;
+  onApplicationsChanged?: () => void;
 }
 
 const RECENCY_OPTIONS = [

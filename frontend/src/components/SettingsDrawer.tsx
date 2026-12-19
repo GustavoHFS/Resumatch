@@ -88,10 +88,31 @@ export const SettingsDrawer: React.FC<Props> = ({ open, onClose, onLlmUpdated })
 
   const [loading, setLoading] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
+  const [contrastMode, setContrastMode] = useState<'default' | 'high'>(() => {
+    try {
+      return localStorage.getItem('resumatch.contrast') === 'high' ? 'high' : 'default';
+    } catch {
+      return 'default';
+    }
+  });
   const [altAiOpen, setAltAiOpen] = useState(false);
   const [altKeys, setAltKeys] = useState<Record<string, string>>({});
   const [altBusy, setAltBusy] = useState<Record<string, boolean>>({});
   const [altFeedback, setAltFeedback] = useState<Record<string, string | null>>({});
+
+  const handleContrastChange = (mode: 'default' | 'high') => {
+    setContrastMode(mode);
+    try {
+      localStorage.setItem('resumatch.contrast', mode);
+    } catch {
+      // ignore storage errors
+    }
+    if (mode === 'high') {
+      document.documentElement.dataset.contrast = 'high';
+    } else {
+      delete document.documentElement.dataset.contrast;
+    }
+  };
 
   const loadAll = useCallback(async () => {
     setLoading(true);
@@ -411,6 +432,34 @@ export const SettingsDrawer: React.FC<Props> = ({ open, onClose, onLlmUpdated })
               </button>
             </div>
           )}
+
+          {/* 0. APARÊNCIA — CONTRASTE DA INTERFACE */}
+          <section className={styles.section}>
+            <h3 className={styles.sectionTitle}>Aparência</h3>
+            <div className={styles.cardBox}>
+              <div className={styles.rowBetween}>
+                <span className="label">Contraste da interface</span>
+                <div className={styles.segmented} role="group" aria-label="Contraste da interface">
+                  <button
+                    type="button"
+                    className={`${styles.segmentedBtn} ${contrastMode === 'default' ? styles.segmentedBtnActive : ''}`}
+                    aria-pressed={contrastMode === 'default'}
+                    onClick={() => handleContrastChange('default')}
+                  >
+                    Padrão
+                  </button>
+                  <button
+                    type="button"
+                    className={`${styles.segmentedBtn} ${contrastMode === 'high' ? styles.segmentedBtnActive : ''}`}
+                    aria-pressed={contrastMode === 'high'}
+                    onClick={() => handleContrastChange('high')}
+                  >
+                    Alto contraste
+                  </button>
+                </div>
+              </div>
+            </div>
+          </section>
 
           {/* 1. CONEXÃO GOOGLE IA — SEMPRE VISÍVEL */}
           <section className={styles.section}>

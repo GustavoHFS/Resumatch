@@ -1,4 +1,4 @@
-/* Altitude Design System v2.1 — Monochrome Dark Palette, Libre Franklin Headings & Elevation */
+/* Altitude Design System — Bloco 3.5 Tokens & Contrast Mode */
 
 @font-face {
   font-family: 'Libre Franklin';
@@ -35,52 +35,88 @@
 :root {
   color-scheme: dark;
 
-  --bg-canvas: #000000;
-  --bg-main: #000000;
-  --bg-deep: #0a0a0a;
-  --bg-surface: #111315;
-  --bg-hover: #16181c;
-  --bg-active: #1d2024;
+  /* Core Bloco 3.5 tokens */
+  --bg-app: #0a0b0d;
+  --bg-surface: #111317;
+  --bg-surface-elevated: #171a20;
+  --bg-input: #0d0f13;
 
-  --text-primary: #e7e9ea;
-  --text-secondary: #71767b;
-  --text-muted: #565b60;
+  --border-subtle: rgba(255, 255, 255, 0.08);
+  --border-default: rgba(255, 255, 255, 0.14);
+  --border-strong: rgba(255, 255, 255, 0.24);
 
-  --border-subtle: #2f3336;
-  --border-card: #2f3336;
-  --border-muted: #3e4144;
-  --border-ghost: #536471;
+  --text-primary: #f2f4f7;
+  --text-secondary: #b4bcc8;
+  --text-muted: #8b95a5;
 
-  --btn-primary-bg: #ffffff;
-  --btn-primary-hover: #e7e9ea;
-  --btn-primary-text: #000000;
-  --tab-indicator: #ffffff;
+  --accent: #3b82f6;
+  --accent-soft: rgba(59, 130, 246, 0.14);
+  --accent-border: rgba(59, 130, 246, 0.45);
+  --accent-text: #7db4ff;
 
-  --badge-neutral-bg: #16181c;
-  --badge-neutral-border: #2f3336;
-  --badge-neutral-text: #e7e9ea;
-  --badge-info-bg: rgba(29, 155, 240, 0.12);
-  --badge-info-border: rgba(29, 155, 240, 0.34);
-  --badge-info-text: #8ecdf8;
-  --badge-success-bg: rgba(0, 186, 124, 0.12);
-  --badge-success-border: rgba(0, 186, 124, 0.34);
-  --badge-success-text: #6ee7b7;
-  --badge-warn-bg: rgba(255, 212, 0, 0.1);
-  --badge-warn-border: rgba(255, 212, 0, 0.3);
-  --badge-warn-text: #fde68a;
+  --warning-bg: rgba(245, 158, 11, 0.10);
+  --warning-border: rgba(245, 158, 11, 0.35);
+  --warning-text: #f5b942;
 
-  --backdrop-overlay: rgba(22, 24, 28, 0.78);
-  --focus-ring: #1d9bf0;
+  --success: #34d399;
+  --danger: #f87171;
+  --danger-soft: rgba(248, 113, 113, 0.12);
 
-  --shadow-card: 0 1px 0 rgba(255, 255, 255, 0.03), 0 8px 24px rgba(0, 0, 0, 0.55);
+  --navbar-height: 56px;
+  --page-pad-x: clamp(16px, 2.5vw, 32px);
+  --container-workspace: 1600px;
+  --container-form: 1120px;
+
+  --radius-sm: 6px;
+  --radius-md: 8px;
+  --radius-lg: 12px;
+
+  /* Legacy aliases mapped to Bloco 3.5 tokens */
+  --bg-canvas: var(--bg-app);
+  --bg-main: var(--bg-app);
+  --bg-deep: var(--bg-input);
+  --bg-hover: var(--bg-surface-elevated);
+  --bg-active: #1d2129;
+
+  --border-card: var(--border-subtle);
+  --border-muted: var(--border-default);
+  --border-ghost: var(--border-strong);
+
+  --btn-primary-bg: var(--text-primary);
+  --btn-primary-hover: #ffffff;
+  --btn-primary-text: var(--bg-app);
+  --tab-indicator: var(--text-primary);
+
+  --badge-neutral-bg: var(--bg-surface-elevated);
+  --badge-neutral-border: var(--border-subtle);
+  --badge-neutral-text: var(--text-secondary);
+  --badge-info-bg: var(--accent-soft);
+  --badge-info-border: var(--accent-border);
+  --badge-info-text: var(--accent-text);
+  --badge-success-bg: rgba(52, 211, 153, 0.12);
+  --badge-success-border: rgba(52, 211, 153, 0.34);
+  --badge-success-text: var(--success);
+  --badge-warn-bg: var(--warning-bg);
+  --badge-warn-border: var(--warning-border);
+  --badge-warn-text: var(--warning-text);
+
+  --backdrop-overlay: rgba(10, 11, 13, 0.8);
+  --focus-ring: var(--accent);
+
+  --shadow-card: 0 1px 0 rgba(255, 255, 255, 0.03), 0 8px 24px rgba(0, 0, 0, 0.45);
 
   --font-wordmark: 'Fredoka', 'Nunito', 'Libre Franklin', 'Inter', sans-serif;
   --font-heading: 'Libre Franklin', 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
   --font-sans: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
 
-  --radius-sm: 6px;
-  --radius-md: 10px;
-
-  --topbar-height: 60px;
+  --topbar-height: var(--navbar-height);
   --ease-out-smooth: cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+:root[data-contrast="high"] {
+  --text-secondary: #d1d7e0;
+  --text-muted: #aab3c2;
+  --border-subtle: rgba(255, 255, 255, 0.15);
+  --border-default: rgba(255, 255, 255, 0.26);
+  --border-strong: rgba(255, 255, 255, 0.38);
 }

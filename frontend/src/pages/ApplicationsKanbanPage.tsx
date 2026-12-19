@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { api, SERVER_DISCONNECTED_MESSAGE } from '../api/client';
 import { handleExternalLinkClick } from '../utils/externalLinks';
-import { IconClose, IconExternal, IconFile, IconTrash } from '../components/Icons';
+import { IconCheck, IconClose, IconExternal, IconFile, IconSparkles, IconTrash } from '../components/Icons';
 import type { ApplicationCard, JobListItem, KanbanStage } from '../types/api';
 import styles from './ApplicationsKanbanPage.module.css';
 
@@ -48,6 +48,7 @@ const bucketForStage = (stage: KanbanStage): ColumnBucket => {
 
 export const ApplicationsKanbanPage: React.FC<{
   onAdaptJob: (job: JobListItem, description: string) => Promise<void>;
+  onActiveCountChange?: (count: number) => void;
 }> = ({ onAdaptJob }) => {
   const [cards, setCards] = useState<ApplicationCard[]>([]);
   const [notice, setNotice] = useState<string | null>(null);
@@ -152,7 +153,10 @@ export const ApplicationsKanbanPage: React.FC<{
                           } catch (err) {
                             setNotice(err instanceof Error ? err.message : 'Não foi possível abrir o Estúdio.');
                           }
-                        }}>Abrir no Estúdio ✨</button>
+                        }}>
+                          <IconSparkles size={14} />
+                          <span>Abrir no Estúdio</span>
+                        </button>
                         {col.key === 'ready' && (
                           <div className={styles.quickActions}>
                             {card.job.original_url && !card.job.original_url.startsWith('https://manual.resumatch.local/') && !card.job.original_url.includes('vaga-manual.local') && (
@@ -162,11 +166,13 @@ export const ApplicationsKanbanPage: React.FC<{
                                 rel="noreferrer"
                                 className="btnSubtle btnSmall"
                               >
-                                Abrir Vaga ↗
+                                <span>Abrir Vaga</span>
+                                <IconExternal size={13} />
                               </a>
                             )}
                             <button type="button" className="btnGhost btnSmall" onClick={() => void handleMoveStage(card.opportunity_id, 'sent')}>
-                              Já enviei ✓
+                              <IconCheck size={14} />
+                              <span>Já enviei</span>
                             </button>
                           </div>
                         )}

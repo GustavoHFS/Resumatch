@@ -13,7 +13,7 @@ import { ApplicationsKanbanPage } from './pages/ApplicationsKanbanPage';
 import { BaseResumePage } from './pages/BaseResumePage';
 import { JobsPage } from './pages/JobsPage';
 import { ResumeStudioPage } from './pages/ResumeStudioPage';
-import type { HealthResponse, JobListItem, MasterProfile } from './types/api';
+import type { ApplicationCard, HealthResponse, JobListItem, MasterProfile } from './types/api';
 
 type NavTab = 'jobs' | 'studio' | 'applications' | 'profile';
 
@@ -24,15 +24,25 @@ const NAV_ITEMS: Array<{ key: NavTab; label: string; Icon: React.FC<{ size?: num
   { key: 'profile', label: 'Currículo Base', Icon: IconUserDoc },
 ];
 
+const isActiveApplication = (card: ApplicationCard): boolean => {
+  const s = (card.stage || '').toLowerCase();
+  if (s === 'arquivada' || s === 'archived' || s === 'rejeitada' || s === 'descartada') {
+    return false;
+  }
+  return true;
+};
+
 export const App: React.FC = () => {
   const [activeTab, setActiveTab] = useState<NavTab>('jobs');
   const [settingsOpen, setSettingsOpen] = useState(false);
 
   const [health, setHealth] = useState<HealthResponse | null>(null);
   const [profile, setProfile] = useState<MasterProfile | null>(null);
+  const [activeAppsCount, setActiveAppsCount] = useState<number>(0);
 
   const [studioJob, setStudioJob] = useState<JobListItem | null>(null);
   const [studioJobDescription, setStudioJobDescription] = useState<string>('');
+  const [studioFocusDescription, setStudioFocusDescription] = useState<number>(0);
 
   const refreshHealth = useCallback(() => {
     api
@@ -48,10 +58,21 @@ export const App: React.FC = () => {
       .catch(() => {});
   }, []);
 
+  const refreshActiveAppsCount = useCallback(() => {
+    api
+      .listApplications()
+      .then((res) => {
+        const items = Array.isArray(res.items) ? res.items : [];
+        setActiveAppsCount(items.filter(isActiveApplication).length);
+      })
+      .catch(() => {});
+  }, []);
+
   useEffect(() => {
     refreshHealth();
     refreshProfile();
-  }, [refreshHealth, refreshProfile]);
+    refreshActiveAppsCount();
+  }, [refreshHealth, refreshProfile, refreshActiveAppsCount]);
 
   useEffect(() => {
     const clientId =
@@ -90,64 +111,91 @@ export const App: React.FC = () => {
     };
   }, []);
 
-  const handleAdaptJob = async (job: JobListItem, descriptionText: string) => {
+  const handleAdaptJob = async (
+    job: JobListItem,
+    descriptionText: string,
+    opts?: { focusDescription?: boolean }
+  ) => {
     await api.enqueueApplication(job.id);
+    refreshActiveAppsCount();
     setStudioJob(job);
     setStudioJobDescription(descriptionText);
+    if (opts?.focusDescription) {
+      setStudioFocusDescription((n) => n + 1);
+    }
     setActiveTab('studio');
   };
+
   const handleProfileSaved = useCallback((updated: MasterProfile) => setProfile(updated), []);
+
+  const isFormWidth = activeTab === 'profile';
 
   return (
     <div className={styles.appShell}>
       <header className={styles.topBar}>
-        <button
-          type="button"
-          className={styles.wordmark}
-          onClick={() => setActiveTab('jobs')}
+        <div
+          className={`${styles.topBarInner} ${
+            isFormWidth ? styles.containerForm : styles.containerWorkspace
+          }`}
         >
-          <img
-            src="/logo-chibi.svg"
-            alt=""
-            width={30}
-            height={30}
-            className={styles.brandLogo}
-          />
-          <span className={styles.wordmarkText}>Resumatch</span>
-        </button>
-
-        <nav className={styles.navLinks} aria-label="Navegação principal">
-          {NAV_ITEMS.map(({ key, label, Icon }) => (
-            <button
-              key={key}
-              type="button"
-              className={`${styles.navLink} ${
-                activeTab === key ? styles.navLinkActive : ''
-              }`}
-              onClick={() => setActiveTab(key)}
-            >
-              <Icon size={17} />
-              <span>{label}</span>
-            </button>
-          ))}
-        </nav>
-
-        <div className={styles.rightSlot}>
           <button
             type="button"
-            className="iconBtn"
-            title="Configurações"
-            aria-label="Configurações"
-            onClick={() => setSettingsOpen(true)}
+            className={styles.wordmark}
+            onClick={() => setActiveTab('jobs')}
           >
-            <IconGear size={18} />
+            <img
+              src="/logo-chibi.svg"
+              alt=""
+              width={28}
+              height={28}
+              className={styles.brandLogo}
+            />
+            <span className={styles.wordmarkText}>Resumatch</span>
           </button>
+
+          <nav className={styles.navLinks} aria-label="Navegação principal">
+            {NAV_ITEMS.map(({ key, label, Icon }) => (
+              <button
+                key={key}
+                type="button"
+                className={`${styles.navLink} ${
+                  activeTab === key ? styles.navLinkActive : ''
+                }`}
+                onClick={() => setActiveTab(key)}
+              >
+                <Icon size={16} />
+                <span>{label}</span>
+                {key === 'applications' && activeAppsCount > 0 && (
+                  <span className={styles.navBadge} aria-label={`${activeAppsCount} candidaturas ativas`}>
+                    {activeAppsCount}
+                  </span>
+                )}
+              </button>
+            ))}
+          </nav>
+
+          <div className={styles.rightSlot}>
+            <button
+              type="button"
+              className={styles.gearBtn}
+              title="Configurações"
+              aria-label="Configurações"
+              onClick={() => setSettingsOpen(true)}
+            >
+              <IconGear size={18} />
+            </button>
+          </div>
         </div>
       </header>
 
       <main className={styles.mainContent}>
         <div className={styles.pageStage}>
-          {activeTab === 'jobs' && <JobsPage onAdaptJob={handleAdaptJob} />}
+          {activeTab === 'jobs' && (
+            <JobsPage
+              onAdaptJob={handleAdaptJob}
+              onApplicationsChanged={refreshActiveAppsCount}
+            />
+          )}
 
           <div hidden={activeTab !== 'studio'}>
             <ResumeStudioPage
@@ -155,11 +203,20 @@ export const App: React.FC = () => {
               aiConnected={Boolean(health?.ai_connected)}
               initialJob={studioJob}
               initialJobDescription={studioJobDescription}
+              focusDescriptionSignal={studioFocusDescription}
+              profile={profile}
+              onOpenProfile={() => setActiveTab('profile')}
               onAiConnected={refreshHealth}
+              onApplicationsChanged={refreshActiveAppsCount}
             />
           </div>
 
-          {activeTab === 'applications' && <ApplicationsKanbanPage onAdaptJob={handleAdaptJob} />}
+          {activeTab === 'applications' && (
+            <ApplicationsKanbanPage
+              onAdaptJob={handleAdaptJob}
+              onActiveCountChange={setActiveAppsCount}
+            />
+          )}
 
           <div hidden={activeTab !== 'profile'}>
             <BaseResumePage
