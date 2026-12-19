@@ -123,7 +123,7 @@ Resumatch.exe          gerado localmente, nunca versionado
 
 ## CI, Releases e GitHub Pages
 
-Pushes e PRs em `main` executam verificação de privacidade, testes e build da interface no Windows. Publicar uma tag `v*` (como `v2.4.0`) gera automaticamente o pacote `Resumatch-Windows.zip` contendo apenas arquivos públicos permitidos e a interface compilada.
+Pushes e PRs em `main` executam verificação de privacidade, testes e build da interface no Windows. Publicar uma tag `v*` (como `v2.5.0`) gera automaticamente o pacote `Resumatch-Windows.zip` contendo apenas arquivos públicos permitidos e a interface compilada.
 
 Para publicar a vitrine: **Settings → Pages → Deploy from a branch → `main` → `/docs`**. Ela também abre diretamente em `docs/index.html`, sem servidor.
 

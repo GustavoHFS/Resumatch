@@ -1,7 +1,7 @@
 """Compiles the native Windows GUI launcher `Resumatch.exe` in the repository root.
 
 Hardened against browser IPC handoff and port conflicts:
-1. Validates `"project":"Resumatch"` + `"version":"2.2.0"` on `/api/health`:
+1. Validates `"project":"Resumatch"` + `"version":"2.5.0"` on `/api/health`:
    - Evicts stale older Resumatch processes on port 8000.
    - Falls back automatically to a free port in `8001..8010` if another non-Resumatch app uses port 8000.
 2. Launches a dedicated Chromium app-mode window (Edge, Chrome, or Brave) with an
@@ -46,7 +46,7 @@ namespace ResumatchLauncher
 {
     internal static class Program
     {
-        private const string ExpectedVersionToken = "\"version\":\"2.2.0\"";
+        private const string ExpectedVersionToken = "\"version\":\"2.5.0\"";
 
         private enum PortState
         {

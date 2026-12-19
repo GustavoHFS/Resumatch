@@ -1953,7 +1953,7 @@ class EmpregareMcpConnector:
                 {
                     "protocolVersion": "2025-03-26",
                     "capabilities": {},
-                    "clientInfo": {"name": "Resumatch-PublicDiscovery", "version": "2.2.0"},
+                    "clientInfo": {"name": "Resumatch-PublicDiscovery", "version": "2.5.0"},
                 },
                 rate_limit_seconds=self.config.rate_limit_seconds,
             )

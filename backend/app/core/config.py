@@ -61,7 +61,7 @@ class AppSettings(BaseSettings):
     )
 
     project_name: str = "Resumatch"
-    version: str = "2.2.0"
+    version: str = "2.5.0"
     data_dir: Path = Field(default=REPO_ROOT / "user_data")
     examples_dir: Path = Field(default=REPO_ROOT / "examples")
     frontend_dist_dir: Path = Field(default=REPO_ROOT / "frontend" / "dist")

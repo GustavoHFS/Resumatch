@@ -2,7 +2,7 @@
 
 - Runs silently in the background via `pythonw.exe` (redirecting `None` stdio streams safely
   so Uvicorn never fails on `isatty()`, and passing `CREATE_NO_WINDOW` to child commands).
-- Validates `"project": "Resumatch"` and `"version": "2.2.0"` on `/api/health`:
+- Validates `"project": "Resumatch"` and `"version": "2.5.0"` on `/api/health`:
   * Reuses an already-running compatible Resumatch server.
   * Evicts stale older Resumatch instances on port 8000.
   * Automatically falls back to the next free port in `8001..8010` if port 8000 is used by another app.
@@ -30,7 +30,7 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 FRONTEND_DIR = REPO_ROOT / "frontend"
 DIST_INDEX = FRONTEND_DIR / "dist" / "index.html"
 BACKEND_DIR = REPO_ROOT / "backend"
-EXPECTED_API_VERSION = "2.2.0"
+EXPECTED_API_VERSION = "2.5.0"
 SW_SHOWMINNOACTIVE = 7
 WIN_NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0) if sys.platform == "win32" else 0
 
