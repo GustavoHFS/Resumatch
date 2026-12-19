@@ -57,7 +57,7 @@ def parse_published_at_utc(
     if isinstance(raw_val, datetime):
         return raw_val.astimezone(timezone.utc) if raw_val.tzinfo else raw_val.replace(tzinfo=timezone.utc)
 
-    if isinstance(raw_val, (int, float)):
+    if isinstance(raw_val, (int, float)) and not isinstance(raw_val, bool):
         ts = float(raw_val)
         if ts > 1e12:
             ts /= 1000.0
@@ -136,12 +136,19 @@ def parse_published_at_utc(
         return ref_now - timedelta(days=35)
 
     rel_m = re.search(
-        r"(?:ha\s+|cerca\s+de\s+|aprox\.?\s*|ultima\s+atualizacao\s*:\s*)?(\d+|um|uma)\s*\+?\s*"
+        r"(?:(?:ha|cerca\s+de|aprox\.?|ultima\s+atualizacao\s*:)\s+)?(\d+|um|uma)\s*\+?\s*"
         r"(minuto|minutos|min|hora|horas|h|dia|dias|d|semana|semanas|mes|meses|ano|anos|"
         r"minute|minutes|hour|hours|day|days|week|weeks|month|months|year|years)"
-        r"(?:\s+atras|\s+ago|\b)",
+        r"(?:\s+atras|\s+ago)\b",
         norm,
     )
+    if not rel_m:
+        rel_m = re.search(
+            r"\b(?:ha|cerca\s+de|aprox\.?|ultima\s+atualizacao\s*:)\s+(\d+|um|uma)\s*\+?\s*"
+            r"(minuto|minutos|min|hora|horas|h|dia|dias|d|semana|semanas|mes|meses|ano|anos|"
+            r"minute|minutes|hour|hours|day|days|week|weeks|month|months|year|years)\b",
+            norm,
+        )
     if rel_m:
         raw_qty = rel_m.group(1)
         qty = 1 if raw_qty in {"um", "uma"} else int(raw_qty)

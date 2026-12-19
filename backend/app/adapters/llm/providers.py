@@ -269,9 +269,10 @@ def build_resume_generation_prompts(sanitized: SanitizedResumeGenInput) -> tuple
         if exp_count <= 2:
             density_rule = (
                 "DENSIDADE INTELIGENTE (PERFIL JÚNIOR / TRANSIÇÃO COM 1–2 EXPERIÊNCIAS): "
-                "NÃO enxugue excessivamente deixando meia folha A4 vazia! Extraia de 5 a 7 `highlights` ricos e concretos por experiência, "
+                "Extraia apenas `highlights` reais e concretos suportados pela descrição da experiência "
+                "(tipicamente de 2 a 6 bullets, sem inventar ou inflar fatos para preencher espaço), "
                 "preservando TODAS as frentes transferíveis do candidato (ex.: atendimento/suporte, administração de acessos, infraestrutura/redes, automação, planilhas/relatórios, dados ou código) "
-                "conectadas à vaga, além de incluir todas as formações, cursos relevantes e de 3 a 5 grupos bem preenchidos em `skill_groups`."
+                "conectadas à vaga, além de incluir todas as formações, cursos relevantes e de 3 a 5 grupos em `skill_groups`."
             )
         else:
             density_rule = (

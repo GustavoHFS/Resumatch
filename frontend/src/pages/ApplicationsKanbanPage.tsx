@@ -158,11 +158,16 @@ export const ApplicationsKanbanPage: React.FC<{
     return () => {
       pendingDeletesRef.current.forEach((timerId, oppId) => {
         window.clearTimeout(timerId);
-        void api.deleteApplication(oppId).catch(() => {});
+        void api.deleteApplication(oppId).catch((err) => {
+          showToast({
+            message: err instanceof Error ? err.message : 'Não foi possível concluir a exclusão da candidatura.',
+            tone: 'error',
+          });
+        });
       });
       pendingDeletesRef.current.clear();
     };
-  }, []);
+  }, [showToast]);
 
   const handleMoveStage = useCallback(
     async (opportunityId: string, nextBucket: ColumnBucket) => {

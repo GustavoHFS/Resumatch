@@ -137,6 +137,7 @@ export const ResumeStudioPage: React.FC<Props> = ({
   useEffect(() => {
     if (initialJob) {
       setDraft(null);
+      setDraftOpportunityId(null);
       setDownloadJob(null);
       setSelectedOpportunityId(initialJob.id);
       setManualTitle(initialJob.title);
@@ -151,20 +152,21 @@ export const ResumeStudioPage: React.FC<Props> = ({
     if (initialJob?.id === selectedOpportunityId && initialJobDescription.trim()) {
       return;
     }
-    let cancelled = false;
+    const controller = new AbortController();
     setLoadingSelectedJob(true);
     setManualDescription('');
-    api.getJobDetail(selectedOpportunityId).then((res) => {
-      if (cancelled) return;
+    api.getJobDetail(selectedOpportunityId, controller.signal).then((res) => {
+      if (controller.signal.aborted) return;
       setManualTitle(res.opportunity.title);
       setManualCompany(res.opportunity.company ?? '');
       setManualDescription(res.opportunity.description_text ?? '');
     }).catch((err) => {
-      if (!cancelled) setNotice(err instanceof Error ? err.message : 'Não foi possível carregar a vaga.');
+      if (controller.signal.aborted || (err instanceof Error && err.name === 'AbortError')) return;
+      setNotice(err instanceof Error ? err.message : 'Não foi possível carregar a vaga.');
     }).finally(() => {
-      if (!cancelled) setLoadingSelectedJob(false);
+      if (!controller.signal.aborted) setLoadingSelectedJob(false);
     });
-    return () => { cancelled = true; };
+    return () => { controller.abort(); };
   }, [selectedOpportunityId, initialJob, initialJobDescription]);
 
   // Live HTML refresh whenever draft changes (with AbortController + sequence guard against race conditions)

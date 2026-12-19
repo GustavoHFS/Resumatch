@@ -413,8 +413,37 @@ def rehydrate_generated_draft(
     )
 
 
+OUTBOUND_CPF_RE = re.compile(r"\b\d{3}\.\d{3}\.\d{3}-\d{2}\b|\b\d{11}\b")
+OUTBOUND_CEP_RE = re.compile(r"\b\d{5}-\d{3}\b")
+LABELED_PII_LINE_RE = re.compile(
+    r"^(\s*(?:nome(?:\s+completo)?|endere[cç]o|empresa|institui[cç][aã]o|cpf|rg)\s*:\s*)(.+)$",
+    re.IGNORECASE | re.MULTILINE,
+)
+
+
 def strip_pii_for_profile_import(raw_text: str) -> tuple[str, dict[str, str]]:
-    """Masks emails, phone numbers, and URLs before sending uploaded resume text to an external LLM."""
+    """Masks emails, phones, URLs, CPF, CEP, and explicit labeled PII lines before LLM import."""
     masker = _MaskerState(named_masks=[])
     masked = masker.mask_text(raw_text)
+
+    counters: dict[str, int] = {"CPF": 0, "CEP": 0, "FIELD": 0}
+
+    def _tok(prefix: str, raw_val: str) -> str:
+        key = raw_val.strip()
+        if not key:
+            return raw_val
+        for existing_tok, orig in masker.placeholder_to_original.items():
+            if orig == key:
+                return existing_tok
+        counters[prefix] += 1
+        token = f"[[{prefix}_{counters[prefix]}]]"
+        masker.placeholder_to_original[token] = key
+        return token
+
+    masked = OUTBOUND_CPF_RE.sub(lambda m: _tok("CPF", m.group(0)), masked)
+    masked = OUTBOUND_CEP_RE.sub(lambda m: _tok("CEP", m.group(0)), masked)
+    masked = LABELED_PII_LINE_RE.sub(
+        lambda m: f"{m.group(1)}{_tok('FIELD', m.group(2))}",
+        masked,
+    )
     return masked, masker.placeholder_to_original

@@ -39,8 +39,11 @@ from app.services.scheduler_service import DiscoverySchedulerManager
 router = APIRouter(prefix="/api", tags=["discovery-and-triage"])
 
 
+MAX_REQUESTS_BUDGET_LIMIT = 200
+
+
 class DiscoveryRunRequest(StrictModel):
-    max_requests_budget: int = Field(default=140, ge=1, le=300)
+    max_requests_budget: int = Field(default=140, ge=1, le=MAX_REQUESTS_BUDGET_LIMIT)
     source_ids: list[str] | None = None
 
 
@@ -51,7 +54,7 @@ class SourceToggleRequest(StrictModel):
 class SchedulerConfigRequest(StrictModel):
     enabled: bool
     interval_minutes: int | None = Field(default=None, ge=15, le=10080)
-    max_requests_budget: int | None = Field(default=None, ge=5, le=150)
+    max_requests_budget: int | None = Field(default=None, ge=5, le=MAX_REQUESTS_BUDGET_LIMIT)
 
 
 def get_scheduler_manager(request: Request) -> DiscoverySchedulerManager:

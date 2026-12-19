@@ -894,10 +894,10 @@ def reconcile_triage_in_sqlite(
                     delete(ResumeVersion).where(ResumeVersion.opportunity_id == opp.id)
                 )
                 session.delete(opp)
-                if is_non_tech_role(opp.title) and not is_manual_source(opp.primary_source):
-                    purged_non_tech += 1
-                else:
+                if is_garbage_job_candidate(opp.title, opp.original_url):
                     purged_garbage += 1
+                else:
+                    purged_non_tech += 1
                 continue
 
             if opp.professional_compatibility is None:

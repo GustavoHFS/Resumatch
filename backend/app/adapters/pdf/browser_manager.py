@@ -118,10 +118,13 @@ class ChromiumPdfBrowserManager:
             page = await context.new_page()
             page.set_default_timeout(timeout_ms)
             await page.set_content(html_content, wait_until="load", timeout=timeout_ms)
-            pdf_bytes: bytes = await page.pdf(
-                format="A4",
-                print_background=True,
-                prefer_css_page_size=True,
+            pdf_bytes: bytes = await asyncio.wait_for(
+                page.pdf(
+                    format="A4",
+                    print_background=True,
+                    prefer_css_page_size=True,
+                ),
+                timeout=max(1.0, timeout_ms / 1000.0),
             )
             self.render_count += 1
             return pdf_bytes

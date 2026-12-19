@@ -278,7 +278,7 @@ def _monitor_lifecycle_until_closed(host: str, port: int, server: Any = None) ->
             continue
         if not isinstance(data, dict):
             continue
-        if data.get("shutdown_ready") is True:
+        if data.get("shutdown_ready") is True and not data.get("busy"):
             if server is not None:
                 server.should_exit = True
                 time.sleep(10.0)

@@ -36,7 +36,7 @@ from app.models import (
     SearchCriteria,
 )
 from app.models.profile_schema import StrictModel
-from app.services.config_service import atomic_write_validated_json
+from app.services.config_service import atomic_write_validated_json, purge_backups_for_stem
 from app.services.profile_import_service import (
     ProfileImportError,
     import_profile_from_uploaded_file,
@@ -47,7 +47,7 @@ router = APIRouter(prefix="/api", tags=["core"])
 
 # Long inactivity window: the launcher must never kill the backend because of a short
 # ping delay (minimized window, sleeping laptop, reload, network blip). Only a real
-# close beacon or a full 15-minute silence triggers shutdown.
+# close beacon or a full 30-minute silence triggers shutdown.
 CLIENT_INACTIVITY_SECONDS = 30 * 60.0
 BOOT_GRACE_SECONDS = 120.0
 CLOSE_GRACE_SECONDS = 10.0
@@ -286,17 +286,33 @@ def update_search_criteria(
     request: Request,
     settings: AppSettings = Depends(get_app_settings),
 ) -> dict[str, Any]:
+    previous_dump: dict[str, Any] | None = None
+    if settings.criteria_path.is_file():
+        try:
+            previous_dump = SearchCriteria.model_validate(
+                json.loads(settings.criteria_path.read_text(encoding="utf-8"))
+            ).model_dump(mode="json")
+        except (OSError, ValueError, ValidationError):
+            previous_dump = None
+    next_dump = payload.model_dump(mode="json")
+    changed_keys = (
+        {k for k in set(previous_dump) | set(next_dump) if previous_dump.get(k) != next_dump.get(k)}
+        if previous_dump is not None
+        else None
+    )
     backup_name = atomic_write_validated_json(
         target_path=settings.criteria_path,
         validated_model=payload,
         backups_dir=settings.backups_dir,
         max_backups=settings.max_config_backups,
+        skip_if_unchanged=True,
     )
-    reconcile_triage_in_sqlite(request.app.state.engine, settings, create_backup=False, fast=True)
+    if changed_keys is None or (changed_keys and changed_keys != {"include_remote"}):
+        reconcile_triage_in_sqlite(request.app.state.engine, settings, create_backup=False, fast=True)
     return {
         "status": "updated",
         "backup_snapshot": backup_name,
-        "criteria": payload.model_dump(mode="json"),
+        "criteria": next_dump,
     }
 
 
@@ -461,6 +477,7 @@ async def connect_google_ai(
         validated_model=persisted,
         backups_dir=settings.backups_dir,
         max_backups=settings.max_config_backups,
+        create_backup=False,
     )
 
     return {
@@ -483,7 +500,9 @@ def disconnect_google_ai(
         validated_model=persisted,
         backups_dir=settings.backups_dir,
         max_backups=settings.max_config_backups,
+        create_backup=False,
     )
+    purge_backups_for_stem(settings.backups_dir, settings.llm_settings_path.stem)
     return {
         "status": "disconnected",
         "llm": serialize_masked_llm_settings(settings),
@@ -502,6 +521,7 @@ def set_primary_llm_provider(
         validated_model=persisted,
         backups_dir=settings.backups_dir,
         max_backups=settings.max_config_backups,
+        create_backup=False,
     )
     return {
         "status": "updated",
@@ -545,6 +565,7 @@ async def connect_llm_provider(
         validated_model=persisted,
         backups_dir=settings.backups_dir,
         max_backups=settings.max_config_backups,
+        create_backup=False,
     )
     return {
         "status": "connected",
@@ -574,7 +595,9 @@ def disconnect_llm_provider(
         validated_model=persisted,
         backups_dir=settings.backups_dir,
         max_backups=settings.max_config_backups,
+        create_backup=False,
     )
+    purge_backups_for_stem(settings.backups_dir, settings.llm_settings_path.stem)
     return {
         "status": "disconnected",
         "llm": serialize_masked_llm_settings(settings),
@@ -647,7 +670,9 @@ def lifecycle_status(request: Request) -> dict[str, Any]:
     seconds_since = round(now - last_seen, 2) if isinstance(last_seen, (int, float)) else None
     boot_age = now - state["booted_at"]
     close_requested_at = state["close_requested_at"]
-    shutdown_ready = boot_age >= BOOT_GRACE_SECONDS and (
+    scheduler = getattr(request.app.state, "scheduler", None)
+    is_busy = bool(scheduler is not None and scheduler.run_lock.locked())
+    shutdown_ready = boot_age >= BOOT_GRACE_SECONDS and not is_busy and (
         (close_requested_at is not None and now - close_requested_at >= CLOSE_GRACE_SECONDS and not active)
         or (last_seen is not None and now - last_seen >= CLIENT_INACTIVITY_SECONDS and not active)
         or (last_seen is None and boot_age >= CLIENT_INACTIVITY_SECONDS)
@@ -655,6 +680,7 @@ def lifecycle_status(request: Request) -> dict[str, Any]:
     return {
         "ever_connected": bool(state["ever_connected"]),
         "active_clients": len(active),
+        "busy": is_busy,
         "seconds_since_last_seen": seconds_since,
         "inactivity_timeout_seconds": int(CLIENT_INACTIVITY_SECONDS),
         "boot_grace_seconds": int(BOOT_GRACE_SECONDS),

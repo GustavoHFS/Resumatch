@@ -130,7 +130,10 @@ export const App: React.FC = () => {
     window.addEventListener('focus', ping);
     document.addEventListener('visibilitychange', onVisibility);
 
+    let closeBeaconSent = false;
     const handlePageHide = () => {
+      if (closeBeaconSent) return;
+      closeBeaconSent = true;
       try {
         const blob = new Blob([JSON.stringify({ client_id: clientId })], {
           type: 'application/json',
@@ -142,13 +145,11 @@ export const App: React.FC = () => {
     };
 
     window.addEventListener('pagehide', handlePageHide);
-    window.addEventListener('beforeunload', handlePageHide);
     return () => {
       window.clearInterval(hbTimer);
       window.removeEventListener('focus', ping);
       document.removeEventListener('visibilitychange', onVisibility);
       window.removeEventListener('pagehide', handlePageHide);
-      window.removeEventListener('beforeunload', handlePageHide);
     };
   }, []);
 

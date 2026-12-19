@@ -82,9 +82,9 @@ def contains_term(haystack: str, needle: str) -> bool:
     return re.search(pattern, normalize_text(haystack)) is not None
 
 
-# Administrative, logistics, retail and facilities roles are no longer part of the
-# active search strategy. They are discarded only when captured automatically;
-# jobs pasted manually by the user are always preserved and can be adapted.
+# Administrative, logistics, retail, facilities, teaching, and other non-IT roles
+# are discarded only when captured automatically; jobs pasted manually by the user
+# are always preserved and can be adapted.
 NON_TECH_ROLE_TERMS: tuple[str, ...] = (
     "auxiliar administrativo",
     "assistente administrativo",
@@ -94,6 +94,154 @@ NON_TECH_ROLE_TERMS: tuple[str, ...] = (
     "logistica",
     "facilities",
     "comercial",
+    "jardinagem",
+    "jardineiro",
+    "marketing",
+    "financas",
+    "financeiro",
+    "mecanico",
+    "mecanica",
+    "professor",
+    "professora",
+    "docente",
+    "pedagogo",
+    "pedagoga",
+    "contabil",
+    "contabilidade",
+    "recursos humanos",
+    "vendas",
+    "vendedor",
+    "vendedora",
+    "enfermagem",
+    "motorista",
+    "limpeza",
+    "servicos gerais",
+    "instalador",
+    "instaladora",
+    "eletricista",
+    "cozinheiro",
+    "cozinheira",
+    "garcom",
+    "operador de caixa",
+)
+
+# Positive IT allowlist: automatically captured jobs must match at least one
+# technology-related keyword in their title (in addition to not matching NON_TECH_ROLE_TERMS).
+TECH_ROLE_TERMS: tuple[str, ...] = (
+    "ti",
+    "t.i",
+    "tecnologia",
+    "tech",
+    "informatica",
+    "suporte tecnico",
+    "suporte de ti",
+    "suporte ti",
+    "analista de suporte",
+    "tecnico de suporte",
+    "estagio em suporte",
+    "auxiliar de suporte",
+    "suporte n1",
+    "suporte n2",
+    "suporte n3",
+    "help desk",
+    "helpdesk",
+    "service desk",
+    "servicedesk",
+    "field service",
+    "desenvolvedor",
+    "desenvolvedora",
+    "dev",
+    "software",
+    "programador",
+    "programadora",
+    "programacao",
+    "sistemas",
+    "computacao",
+    "engenharia de software",
+    "backend",
+    "back-end",
+    "frontend",
+    "front-end",
+    "fullstack",
+    "full stack",
+    "full-stack",
+    "web",
+    "mobile",
+    "android",
+    "ios",
+    "flutter",
+    "react",
+    "angular",
+    "vue",
+    "node",
+    "nodejs",
+    "python",
+    "java",
+    "javascript",
+    "typescript",
+    "csharp",
+    "c#",
+    "dotnet",
+    ".net",
+    "golang",
+    "php",
+    "ruby",
+    "rust",
+    "sql",
+    "banco de dados",
+    "dba",
+    "dados",
+    "data",
+    "analytics",
+    "bi",
+    "power bi",
+    "business intelligence",
+    "etl",
+    "machine learning",
+    "inteligencia artificial",
+    "ia",
+    "infraestrutura",
+    "infra",
+    "redes",
+    "sysadmin",
+    "linux",
+    "windows server",
+    "cloud",
+    "aws",
+    "azure",
+    "gcp",
+    "devops",
+    "devsecops",
+    "sre",
+    "seguranca da informacao",
+    "ciberseguranca",
+    "cybersecurity",
+    "cyber",
+    "noc",
+    "soc",
+    "qa",
+    "quality assurance",
+    "testes",
+    "automacao",
+    "erp",
+    "sap",
+    "totvs",
+    "salesforce",
+    "ux",
+    "ui",
+    "product design",
+    "produto digital",
+    "scrum",
+    "agil",
+    "bootcamp",
+    "treina-contrata",
+    "trainee de ti",
+    "estagio em ti",
+    "estagio ti",
+    "hardware",
+    "manutencao de computadores",
+    "microinformatica",
+    "telecom",
 )
 
 MANUAL_SOURCE_PREFIX = "manual:"
@@ -106,11 +254,13 @@ def is_manual_source(source: str | None) -> bool:
 
 
 def is_non_tech_role(title: str | None) -> bool:
-    """True when a job title clearly belongs to administrative/logistics/commercial areas."""
+    """True when an automatically collected job title is explicitly non-IT or lacks any IT signal."""
     norm_title = normalize_text(title or "").strip()
     if not norm_title:
         return False
-    return any(contains_term(norm_title, term) for term in NON_TECH_ROLE_TERMS)
+    if any(contains_term(norm_title, term) for term in NON_TECH_ROLE_TERMS):
+        return True
+    return not any(contains_term(norm_title, term) for term in TECH_ROLE_TERMS)
 
 
 def canonicalize_url(url: str) -> str:

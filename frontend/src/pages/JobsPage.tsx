@@ -440,12 +440,13 @@ export const JobsPage: React.FC<Props> = ({ onAdaptJob, onApplicationsChanged })
           type="button"
           className={`${styles.remotePill} ${remoteActive ? styles.remotePillActive : ''}`}
           aria-pressed={remoteActive}
+          aria-label={remoteActive ? 'Vagas remotas incluídas. Clique para ocultar.' : 'Vagas remotas ocultas. Clique para incluir.'}
           disabled={savingRemote}
           onClick={() => void handleToggleRemote()}
-          title="Incluir ou ocultar vagas remotas na lista e nas próximas buscas"
+          title={remoteActive ? 'Vagas remotas ativadas — clique para ocultar' : 'Vagas remotas desativadas — clique para incluir'}
         >
           <span className={styles.remoteDot} aria-hidden="true" />
-          <span>{remoteActive ? 'Incluir remotas' : 'Ocultar remotas'}</span>
+          <span>Remotas</span>
         </button>
 
         <button
@@ -494,7 +495,7 @@ export const JobsPage: React.FC<Props> = ({ onAdaptJob, onApplicationsChanged })
       {/* Master-Detail Split */}
       <div className={styles.split}>
         <div className={styles.listPanel}>
-          {searchingSources || (loading && visibleJobs.length === 0) ? (
+          {(loading || searchingSources) && visibleJobs.length === 0 ? (
             Array.from({ length: 5 }).map((_, i) => (
               <div key={i} className={styles.skeletonCard} aria-hidden="true">
                 <div className={styles.skeletonLine} style={{ width: '72%' }} />

@@ -219,6 +219,7 @@ async function requestJson<T>(
 ): Promise<T> {
   const controller = new AbortController();
   const externalSignal = init?.signal;
+  let timedOut = false;
   const onExternalAbort = () => controller.abort();
   if (externalSignal) {
     if (externalSignal.aborted) {
@@ -227,8 +228,13 @@ async function requestJson<T>(
       externalSignal.addEventListener('abort', onExternalAbort, { once: true });
     }
   }
-  const timer = window.setTimeout(() => controller.abort(), timeoutMs);
+  const timer = window.setTimeout(() => {
+    timedOut = true;
+    controller.abort();
+  }, timeoutMs);
 
+  const method = (init?.method ?? 'GET').toUpperCase();
+  const maxRetries = method === 'GET' ? 2 : 1;
   const isFormData = init?.body instanceof FormData;
   try {
     let response: Response;
@@ -243,16 +249,17 @@ async function requestJson<T>(
         });
         break;
       } catch (err) {
-        if (controller.signal.aborted || attempt >= 1 || !NETWORK_ERROR_PATTERN.test(
+        if (controller.signal.aborted || attempt >= maxRetries || !NETWORK_ERROR_PATTERN.test(
           err instanceof Error ? err.message : String(err)
         )) throw err;
+        const backoffMs = attempt === 0 ? 400 : 1000;
         await new Promise<void>((resolve, reject) => {
-          const timer = window.setTimeout(() => {
+          const retryTimer = window.setTimeout(() => {
             controller.signal.removeEventListener('abort', onAbort);
             resolve();
-          }, 400);
+          }, backoffMs);
           const onAbort = () => {
-            window.clearTimeout(timer);
+            window.clearTimeout(retryTimer);
             reject(new DOMException('Cancelado', 'AbortError'));
           };
           controller.signal.addEventListener('abort', onAbort, { once: true });
@@ -270,7 +277,10 @@ async function requestJson<T>(
       throw err;
     }
     if (err instanceof DOMException && err.name === 'AbortError') {
-      throw new ApiClientError('Requisição cancelada ou tempo limite excedido.', 408);
+      if (timedOut) {
+        throw new ApiClientError('Tempo limite excedido ao aguardar o servidor.', 408);
+      }
+      throw err;
     }
     const rawMessage = err instanceof Error ? err.message : String(err ?? '');
     if (NETWORK_ERROR_PATTERN.test(rawMessage)) {
@@ -304,8 +314,8 @@ export const api = {
     return requestJson<{ total: number; items: JobListItem[] }>(`/api/jobs${suffix}`, { signal });
   },
 
-  getJobDetail: (opportunityId: string) =>
-    requestJson<JobDetailResponse>(`/api/jobs/${encodeURIComponent(opportunityId)}`),
+  getJobDetail: (opportunityId: string, signal?: AbortSignal) =>
+    requestJson<JobDetailResponse>(`/api/jobs/${encodeURIComponent(opportunityId)}`, { signal }),
 
   importAssistedJob: (payload: AssistedImportPayload) =>
     requestJson<{ opportunity_id: string; created: boolean }>('/api/jobs/import', {
