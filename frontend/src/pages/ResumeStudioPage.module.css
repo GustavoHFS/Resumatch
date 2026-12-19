@@ -200,6 +200,8 @@
   width: 794px;
   border: none;
   background: #ffffff;
+  color-scheme: light;
+  box-shadow: 0 4px 24px rgba(0, 0, 0, 0.72);
   display: block;
 }
 
@@ -207,6 +209,6 @@
   position: absolute;
   left: 0;
   right: 0;
-  border-top: 1px dashed #5e5d59;
+  border-top: 1px dashed var(--text-muted);
   pointer-events: none;
 }

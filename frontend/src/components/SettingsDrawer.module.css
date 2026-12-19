@@ -22,7 +22,7 @@
   position: fixed;
   inset: 0;
   z-index: 90;
-  background: rgba(17, 17, 17, 0.74);
+  background: var(--backdrop-overlay);
   display: flex;
   justify-content: flex-end;
   animation: backdropFade 160ms ease;
@@ -34,7 +34,7 @@
   height: 100vh;
   background: var(--bg-main);
   border-left: 1px solid var(--border-card);
-  box-shadow: -8px 0 28px rgba(0, 0, 0, 0.45);
+  box-shadow: -8px 0 32px rgba(0, 0, 0, 0.72);
   display: flex;
   flex-direction: column;
   animation: drawerSlideIn 200ms var(--ease-out-smooth);

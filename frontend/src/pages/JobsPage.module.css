@@ -110,9 +110,9 @@
 .publishedBadge {
   font-size: 11.5px;
   font-weight: 500;
-  color: var(--text-primary);
-  background: var(--bg-main);
-  border: 1px solid var(--border-subtle);
+  color: var(--badge-info-text);
+  background: var(--badge-info-bg);
+  border: 1px solid var(--badge-info-border);
   border-radius: var(--radius-sm);
   padding: 2px 7px;
   white-space: nowrap;
@@ -191,12 +191,13 @@
   gap: 12px;
 }
 .primaryButton {
-  background: var(--text-primary);
-  color: var(--bg-deep);
-  border-color: var(--text-primary);
+  background: var(--btn-primary-bg);
+  color: var(--btn-primary-text);
+  border-color: var(--btn-primary-bg);
 }
 
 .primaryButton:hover:not(:disabled) {
-  background: var(--text-secondary);
-  color: var(--bg-deep);
+  background: var(--btn-primary-hover);
+  border-color: var(--btn-primary-hover);
+  color: var(--btn-primary-text);
 }
