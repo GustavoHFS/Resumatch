@@ -161,7 +161,7 @@ export const ApplicationsKanbanPage: React.FC<{
         void api.deleteApplication(oppId).catch((err) => {
           showToast({
             message: err instanceof Error ? err.message : 'Não foi possível concluir a exclusão da candidatura.',
-            tone: 'error',
+            tone: 'danger',
           });
         });
       });
