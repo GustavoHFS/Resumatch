@@ -405,7 +405,17 @@ export interface JobSourceItem {
   notes?: string | null;
 }
 
+export type LlmProviderName = 'gemini' | 'groq' | 'openrouter' | 'github';
+
+export interface LlmProviderStatus {
+  configured: boolean;
+  masked_key: string | null;
+  model: string;
+}
+
 export interface LlmConfigResponse {
   connected: boolean;
   model: string;
+  primary_provider?: LlmProviderName;
+  providers?: Record<LlmProviderName, LlmProviderStatus>;
 }

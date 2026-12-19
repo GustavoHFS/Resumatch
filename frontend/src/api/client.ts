@@ -15,6 +15,7 @@ import type {
   JobSourceItem,
   LanguageEntry,
   LlmConfigResponse,
+  LlmProviderName,
   MasterProfile,
   ProfileImportResponse,
   ProfileLink,
@@ -510,4 +511,28 @@ export const api = {
     requestJson<{ status: string; llm: LlmConfigResponse }>('/api/config/llm', {
       method: 'DELETE',
     }),
+
+  setPrimaryLlmProvider: (provider: LlmProviderName) =>
+    requestJson<{ status: string; llm: LlmConfigResponse }>('/api/config/llm/primary', {
+      method: 'PUT',
+      body: JSON.stringify({ provider }),
+    }),
+
+  connectLlmProvider: (provider: LlmProviderName, apiKey: string) =>
+    requestJson<{ status: string; llm: LlmConfigResponse }>(
+      `/api/config/llm/provider/${encodeURIComponent(provider)}/connect`,
+      {
+        method: 'POST',
+        body: JSON.stringify({ api_key: apiKey }),
+      },
+      25000
+    ),
+
+  disconnectLlmProvider: (provider: LlmProviderName) =>
+    requestJson<{ status: string; llm: LlmConfigResponse }>(
+      `/api/config/llm/provider/${encodeURIComponent(provider)}`,
+      {
+        method: 'DELETE',
+      }
+    ),
 };

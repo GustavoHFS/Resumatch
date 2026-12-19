@@ -13,6 +13,22 @@ REPO_ROOT = Path(__file__).resolve().parents[3]
 DEFAULT_GEMINI_MODELS = (
     "gemini-2.5-flash-lite", "gemini-2.5-flash", "gemini-2.0-flash", "gemini-2.0-flash-lite",
 )
+DEFAULT_GROQ_MODELS = (
+    "openai/gpt-oss-20b",
+    "openai/gpt-oss-120b",
+    "llama-3.3-70b-versatile",
+    "llama-3.1-8b-instant",
+)
+DEFAULT_OPENROUTER_MODELS = (
+    "openrouter/free",
+    "meta-llama/llama-3.3-70b-instruct:free",
+    "google/gemma-3-27b-it:free",
+)
+DEFAULT_GITHUB_MODELS = (
+    "openai/gpt-4o-mini",
+    "openai/gpt-4o",
+    "meta/llama-3.3-70b-instruct",
+)
 
 
 def _normalize_token(value: str) -> str:
@@ -65,9 +81,25 @@ class AppSettings(BaseSettings):
     gemini_model: str = "gemini-2.5-flash-lite"
     gemini_fallback_model: str = "gemini-2.5-flash"
 
+    primary_llm_provider: str = "gemini"
+    groq_api_key: str = ""
+    groq_model: str = "openai/gpt-oss-20b"
+    openrouter_api_key: str = ""
+    openrouter_model: str = "openrouter/free"
+    github_models_api_key: str = ""
+    github_models_model: str = "openai/gpt-4o-mini"
+
     @property
     def ai_connected(self) -> bool:
-        return bool(self.gemini_api_key.strip())
+        return any(
+            bool(key.strip())
+            for key in (
+                self.gemini_api_key,
+                self.groq_api_key,
+                self.openrouter_api_key,
+                self.github_models_api_key,
+            )
+        )
 
     @property
     def safe_data_dir(self) -> Path:

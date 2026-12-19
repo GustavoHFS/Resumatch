@@ -12,7 +12,13 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError
 from sqlalchemy import func, text
 from sqlmodel import Session, select
 
-from app.adapters.llm.providers import GeminiAdapter, LlmAdapterError
+from app.adapters.llm.providers import (
+    GeminiAdapter,
+    LlmAdapterError,
+    PROVIDER_ORDER,
+    ProviderName,
+    build_single_provider_adapter,
+)
 from app.core.config import AppSettings
 from app.core.database import get_db_session
 from app.models import (
@@ -47,6 +53,10 @@ class GoogleConnectRequest(StrictModel):
     api_key: str = Field(min_length=10, max_length=300)
 
 
+class PrimaryLlmProviderRequest(StrictModel):
+    provider: ProviderName
+
+
 class LifecyclePingRequest(BaseModel):
     model_config = ConfigDict(extra="ignore")
 
@@ -54,19 +64,72 @@ class LifecyclePingRequest(BaseModel):
 
 
 class PersistedLlmSettings(BaseModel):
-    """Tolerates legacy fields via extra='ignore' while persisting only Google Gemini config."""
+    """Tolerates legacy fields via extra='ignore' while persisting Gemini + optional fallbacks."""
 
     model_config = ConfigDict(extra="ignore", str_strip_whitespace=True)
 
+    primary_provider: ProviderName = "gemini"
     gemini_api_key: str = ""
     gemini_model: str = "gemini-2.5-flash-lite"
+    groq_api_key: str = ""
+    groq_model: str = "openai/gpt-oss-20b"
+    openrouter_api_key: str = ""
+    openrouter_model: str = "openrouter/free"
+    github_models_api_key: str = ""
+    github_models_model: str = "openai/gpt-4o-mini"
+
+
+def _mask_api_key(raw: str) -> str | None:
+    cleaned = raw.strip()
+    if not cleaned:
+        return None
+    if len(cleaned) <= 8:
+        return "*" * len(cleaned)
+    return f"{cleaned[:4]}...{cleaned[-4:]}"
+
+
+def _persisted_from_settings(settings: AppSettings) -> PersistedLlmSettings:
+    primary = settings.primary_llm_provider if settings.primary_llm_provider in PROVIDER_ORDER else "gemini"
+    return PersistedLlmSettings(
+        primary_provider=primary,  # type: ignore[arg-type]
+        gemini_api_key=settings.gemini_api_key,
+        gemini_model=settings.gemini_model,
+        groq_api_key=settings.groq_api_key,
+        groq_model=settings.groq_model,
+        openrouter_api_key=settings.openrouter_api_key,
+        openrouter_model=settings.openrouter_model,
+        github_models_api_key=settings.github_models_api_key,
+        github_models_model=settings.github_models_model,
+    )
 
 
 def serialize_masked_llm_settings(settings: AppSettings) -> dict[str, Any]:
-    """Serializes Google connection status without ever exposing the raw key."""
+    """Serializes AI connection status without ever exposing raw keys."""
+    primary = settings.primary_llm_provider if settings.primary_llm_provider in PROVIDER_ORDER else "gemini"
+    model_by_provider = {
+        "gemini": settings.gemini_model,
+        "groq": settings.groq_model,
+        "openrouter": settings.openrouter_model,
+        "github": settings.github_models_model,
+    }
+    key_by_provider = {
+        "gemini": settings.gemini_api_key,
+        "groq": settings.groq_api_key,
+        "openrouter": settings.openrouter_api_key,
+        "github": settings.github_models_api_key,
+    }
     return {
         "connected": settings.ai_connected,
-        "model": settings.gemini_model,
+        "model": model_by_provider[primary],
+        "primary_provider": primary,
+        "providers": {
+            prov: {
+                "configured": bool(key_by_provider[prov].strip()),
+                "masked_key": _mask_api_key(key_by_provider[prov]),
+                "model": model_by_provider[prov],
+            }
+            for prov in PROVIDER_ORDER
+        },
     }
 
 
@@ -316,18 +379,15 @@ async def connect_google_ai(
     except LlmAdapterError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
-    persisted = PersistedLlmSettings(
-        gemini_api_key=candidate_key,
-        gemini_model=verified_model,
-    )
+    settings.gemini_api_key = candidate_key
+    settings.gemini_model = verified_model
+    persisted = _persisted_from_settings(settings)
     backup_name = atomic_write_validated_json(
         target_path=settings.llm_settings_path,
         validated_model=persisted,
         backups_dir=settings.backups_dir,
         max_backups=settings.max_config_backups,
     )
-    settings.gemini_api_key = candidate_key
-    settings.gemini_model = verified_model
 
     return {
         "status": "connected",
@@ -340,17 +400,107 @@ async def connect_google_ai(
 def disconnect_google_ai(
     settings: AppSettings = Depends(get_app_settings),
 ) -> dict[str, Any]:
-    persisted = PersistedLlmSettings(
-        gemini_api_key="",
-        gemini_model=settings.gemini_model,
-    )
+    settings.gemini_api_key = ""
+    if settings.primary_llm_provider == "gemini" and not settings.ai_connected:
+        settings.primary_llm_provider = "gemini"
+    persisted = _persisted_from_settings(settings)
     atomic_write_validated_json(
         target_path=settings.llm_settings_path,
         validated_model=persisted,
         backups_dir=settings.backups_dir,
         max_backups=settings.max_config_backups,
     )
-    settings.gemini_api_key = ""
+    return {
+        "status": "disconnected",
+        "llm": serialize_masked_llm_settings(settings),
+    }
+
+
+@router.put("/config/llm/primary")
+def set_primary_llm_provider(
+    payload: PrimaryLlmProviderRequest,
+    settings: AppSettings = Depends(get_app_settings),
+) -> dict[str, Any]:
+    settings.primary_llm_provider = payload.provider
+    persisted = _persisted_from_settings(settings)
+    backup_name = atomic_write_validated_json(
+        target_path=settings.llm_settings_path,
+        validated_model=persisted,
+        backups_dir=settings.backups_dir,
+        max_backups=settings.max_config_backups,
+    )
+    return {
+        "status": "updated",
+        "backup_snapshot": backup_name,
+        "llm": serialize_masked_llm_settings(settings),
+    }
+
+
+@router.post("/config/llm/provider/{provider}/connect")
+async def connect_llm_provider(
+    provider: ProviderName,
+    request: Request,
+    payload: GoogleConnectRequest,
+    settings: AppSettings = Depends(get_app_settings),
+) -> dict[str, Any]:
+    candidate_key = payload.api_key.strip()
+    llm_transport = getattr(request.app.state, "llm_transport", None)
+    adapter = build_single_provider_adapter(
+        provider=provider,
+        api_key=candidate_key,
+        settings=settings,
+        transport=llm_transport,
+    )
+    try:
+        verified_model = await adapter.validate_connection()
+    except LlmAdapterError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    key_attr, model_attr = {
+        "gemini": ("gemini_api_key", "gemini_model"),
+        "groq": ("groq_api_key", "groq_model"),
+        "openrouter": ("openrouter_api_key", "openrouter_model"),
+        "github": ("github_models_api_key", "github_models_model"),
+    }[provider]
+    setattr(settings, key_attr, candidate_key)
+    setattr(settings, model_attr, verified_model)
+
+    persisted = _persisted_from_settings(settings)
+    backup_name = atomic_write_validated_json(
+        target_path=settings.llm_settings_path,
+        validated_model=persisted,
+        backups_dir=settings.backups_dir,
+        max_backups=settings.max_config_backups,
+    )
+    return {
+        "status": "connected",
+        "backup_snapshot": backup_name,
+        "llm": serialize_masked_llm_settings(settings),
+    }
+
+
+@router.delete("/config/llm/provider/{provider}")
+def disconnect_llm_provider(
+    provider: ProviderName,
+    settings: AppSettings = Depends(get_app_settings),
+) -> dict[str, Any]:
+    key_attr = {
+        "gemini": "gemini_api_key",
+        "groq": "groq_api_key",
+        "openrouter": "openrouter_api_key",
+        "github": "github_models_api_key",
+    }[provider]
+    setattr(settings, key_attr, "")
+    if settings.primary_llm_provider == provider:
+        settings.primary_llm_provider = "gemini"
+
+    persisted = _persisted_from_settings(settings)
+    atomic_write_validated_json(
+        target_path=settings.llm_settings_path,
+        validated_model=persisted,
+        backups_dir=settings.backups_dir,
+        max_backups=settings.max_config_backups,
+    )
     return {
         "status": "disconnected",
         "llm": serialize_masked_llm_settings(settings),

@@ -50,7 +50,7 @@ def _ensure_workspace_files(settings: AppSettings) -> bool:
 
 
 def _apply_persisted_llm_overrides(settings: AppSettings) -> None:
-    """Auto-activates saved Google Gemini key from `user_data/config/llm_settings.json` on startup."""
+    """Auto-activates saved LLM keys and primary provider from `user_data/config/llm_settings.json` on startup."""
     llm_file = settings.llm_settings_path
     if not llm_file.is_file():
         return
@@ -60,10 +60,23 @@ def _apply_persisted_llm_overrides(settings: AppSettings) -> None:
         )
     except (OSError, ValueError):
         return
+    settings.primary_llm_provider = persisted.primary_provider
     if persisted.gemini_model:
         settings.gemini_model = persisted.gemini_model
     if persisted.gemini_api_key:
         settings.gemini_api_key = persisted.gemini_api_key
+    if persisted.groq_model:
+        settings.groq_model = persisted.groq_model
+    if persisted.groq_api_key:
+        settings.groq_api_key = persisted.groq_api_key
+    if persisted.openrouter_model:
+        settings.openrouter_model = persisted.openrouter_model
+    if persisted.openrouter_api_key:
+        settings.openrouter_api_key = persisted.openrouter_api_key
+    if persisted.github_models_model:
+        settings.github_models_model = persisted.github_models_model
+    if persisted.github_models_api_key:
+        settings.github_models_api_key = persisted.github_models_api_key
 
 
 def _mount_spa_frontend(application: FastAPI, dist_dir: Path) -> None:

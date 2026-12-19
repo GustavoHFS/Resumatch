@@ -1,11 +1,12 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { api } from '../api/client';
 import { GoogleConnectCard } from './GoogleConnectCard';
-import { IconChevronDown, IconClose, IconPlus, IconTrash } from './Icons';
+import { IconChevronDown, IconClose, IconExternal, IconPlus, IconTrash } from './Icons';
 import type {
   BlockedCompaniesConfig,
   JobSourceItem,
   LlmConfigResponse,
+  LlmProviderName,
   SchedulerStatus,
   SearchCriteria,
 } from '../types/api';
@@ -25,8 +26,35 @@ const CATEGORY_ORDER = [
 
 const DEFAULT_LLM: LlmConfigResponse = {
   connected: false,
-  model: 'gemini-2.5-flash',
+  model: 'gemini-2.5-flash-lite',
+  primary_provider: 'gemini',
 };
+
+const ALT_PROVIDERS: Array<{
+  id: Exclude<LlmProviderName, 'gemini'>;
+  label: string;
+  keyUrl: string;
+  placeholder: string;
+}> = [
+  {
+    id: 'groq',
+    label: 'Groq',
+    keyUrl: 'https://console.groq.com/keys',
+    placeholder: 'Cole sua chave da Groq',
+  },
+  {
+    id: 'openrouter',
+    label: 'OpenRouter',
+    keyUrl: 'https://openrouter.ai/keys',
+    placeholder: 'Cole sua chave do OpenRouter',
+  },
+  {
+    id: 'github',
+    label: 'GitHub Models',
+    keyUrl: 'https://github.com/settings/tokens',
+    placeholder: 'Cole seu token GitHub (models:read)',
+  },
+];
 
 const DEFAULT_SCHEDULER: SchedulerStatus = {
   enabled: false,
@@ -59,6 +87,10 @@ export const SettingsDrawer: React.FC<Props> = ({ open, onClose, onLlmUpdated })
 
   const [loading, setLoading] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
+  const [altAiOpen, setAltAiOpen] = useState(false);
+  const [altKeys, setAltKeys] = useState<Record<string, string>>({});
+  const [altBusy, setAltBusy] = useState<Record<string, boolean>>({});
+  const [altFeedback, setAltFeedback] = useState<Record<string, string | null>>({});
 
   const loadAll = useCallback(async () => {
     setLoading(true);
@@ -125,6 +157,68 @@ export const SettingsDrawer: React.FC<Props> = ({ open, onClose, onLlmUpdated })
       .then(setLlm)
       .catch(() => {});
     onLlmUpdated();
+  };
+
+  const handlePrimaryProviderChange = async (provider: LlmProviderName) => {
+    try {
+      const res = await api.setPrimaryLlmProvider(provider);
+      setLlm(res.llm);
+      onLlmUpdated();
+      setNotice('Provedor principal de IA atualizado.');
+    } catch (err) {
+      setNotice(err instanceof Error ? err.message : 'Erro ao alterar provedor principal.');
+    }
+  };
+
+  const handleConnectAltProvider = async (provider: Exclude<LlmProviderName, 'gemini'>) => {
+    const rawKey = (altKeys[provider] || '').trim();
+    if (rawKey.length < 10) {
+      setAltFeedback((prev) => ({
+        ...prev,
+        [provider]: 'Cole a chave completa antes de testar e salvar.',
+      }));
+      return;
+    }
+    setAltBusy((prev) => ({ ...prev, [provider]: true }));
+    setAltFeedback((prev) => ({ ...prev, [provider]: null }));
+    try {
+      const res = await api.connectLlmProvider(provider, rawKey);
+      setLlm(res.llm);
+      setAltKeys((prev) => ({ ...prev, [provider]: '' }));
+      setAltFeedback((prev) => ({
+        ...prev,
+        [provider]: 'Chave validada e salva com sucesso.',
+      }));
+      onLlmUpdated();
+    } catch (err) {
+      setAltFeedback((prev) => ({
+        ...prev,
+        [provider]: err instanceof Error ? err.message : 'Falha ao validar a chave.',
+      }));
+    } finally {
+      setAltBusy((prev) => ({ ...prev, [provider]: false }));
+    }
+  };
+
+  const handleDisconnectAltProvider = async (provider: Exclude<LlmProviderName, 'gemini'>) => {
+    setAltBusy((prev) => ({ ...prev, [provider]: true }));
+    setAltFeedback((prev) => ({ ...prev, [provider]: null }));
+    try {
+      const res = await api.disconnectLlmProvider(provider);
+      setLlm(res.llm);
+      setAltFeedback((prev) => ({
+        ...prev,
+        [provider]: 'Chave removida.',
+      }));
+      onLlmUpdated();
+    } catch (err) {
+      setAltFeedback((prev) => ({
+        ...prev,
+        [provider]: err instanceof Error ? err.message : 'Erro ao remover chave.',
+      }));
+    } finally {
+      setAltBusy((prev) => ({ ...prev, [provider]: false }));
+    }
   };
 
   const handleToggleScheduler = async (enabled: boolean, overrideMinutes?: number) => {
@@ -319,12 +413,128 @@ export const SettingsDrawer: React.FC<Props> = ({ open, onClose, onLlmUpdated })
 
           {/* 1. CONEXÃO GOOGLE IA — SEMPRE VISÍVEL */}
           <section className={styles.section}>
-            <h3 className={styles.sectionTitle}>Conexão Google IA</h3>
+            <h3 className={styles.sectionTitle}>Conexão de IA</h3>
+            <div className={styles.cardBox} style={{ marginBottom: 10 }}>
+              <div className={styles.rowBetween}>
+                <label className="label" htmlFor="primary-llm-select">
+                  Provedor principal
+                </label>
+                <select
+                  id="primary-llm-select"
+                  className="input"
+                  style={{ width: 'auto', minWidth: 195 }}
+                  value={llm.primary_provider ?? 'gemini'}
+                  onChange={(e) =>
+                    void handlePrimaryProviderChange(e.target.value as LlmProviderName)
+                  }
+                >
+                  <option value="gemini">Padrão: Google Gemini</option>
+                  <option value="groq">Groq</option>
+                  <option value="openrouter">OpenRouter</option>
+                  <option value="github">GitHub Models</option>
+                </select>
+              </div>
+            </div>
+
             <GoogleConnectCard
-              connected={Boolean(llm.connected)}
+              connected={Boolean(
+                llm.providers ? llm.providers.gemini?.configured : llm.connected
+              )}
               onStatusChanged={handleLlmChanged}
               compact
             />
+
+            <div className={styles.categoryAccordion} style={{ marginTop: 10 }}>
+              <button
+                type="button"
+                className={styles.categoryHeader}
+                onClick={() => setAltAiOpen((prev) => !prev)}
+                aria-expanded={altAiOpen}
+              >
+                <div className={styles.categoryTitleWrap}>
+                  <span className={styles.categoryName}>
+                    IAs alternativas (fallback automático)
+                  </span>
+                  <span className={styles.metaCount}>
+                    {ALT_PROVIDERS.filter((p) => llm.providers?.[p.id]?.configured).length}/
+                    {ALT_PROVIDERS.length}
+                  </span>
+                </div>
+                <span className={`chevron ${altAiOpen ? 'chevronOpen' : ''}`}>
+                  <IconChevronDown size={15} />
+                </span>
+              </button>
+
+              <div className={`accordionCollapse ${altAiOpen ? 'accordionCollapseOpen' : ''}`}>
+                <div className="accordionCollapseInner">
+                  <div className={styles.categoryBody}>
+                    {ALT_PROVIDERS.map((prov) => {
+                      const status = llm.providers?.[prov.id];
+                      const configured = Boolean(status?.configured);
+                      const busy = Boolean(altBusy[prov.id]);
+                      const fb = altFeedback[prov.id];
+                      return (
+                        <div key={prov.id} className={styles.cardBox} style={{ marginBottom: 8 }}>
+                          <div className={styles.rowBetween} style={{ marginBottom: 6 }}>
+                            <div>
+                              <strong style={{ fontSize: 13 }}>{prov.label}</strong>
+                              <span className={styles.metaCount} style={{ marginLeft: 8 }}>
+                                {configured
+                                  ? `Configurada (${status?.masked_key || '***'})`
+                                  : 'Não configurada'}
+                              </span>
+                            </div>
+                            <a
+                              href={prov.keyUrl}
+                              target="_blank"
+                              rel="noreferrer"
+                              className="btnGhost btnSmall"
+                            >
+                              <span>Gerar chave gratuita</span>
+                              <IconExternal size={12} />
+                            </a>
+                          </div>
+
+                          <div className={styles.inlineAdd}>
+                            <input
+                              type="password"
+                              className="input"
+                              placeholder={prov.placeholder}
+                              value={altKeys[prov.id] || ''}
+                              disabled={busy}
+                              onChange={(e) =>
+                                setAltKeys((prev) => ({ ...prev, [prov.id]: e.target.value }))
+                              }
+                            />
+                            <button
+                              type="button"
+                              className="btnSubtle btnSmall"
+                              disabled={busy}
+                              onClick={() => void handleConnectAltProvider(prov.id)}
+                            >
+                              {busy ? 'Validando...' : 'Testar / Salvar'}
+                            </button>
+                            {configured && (
+                              <button
+                                type="button"
+                                className="btnSubtle btnSmall"
+                                disabled={busy}
+                                onClick={() => void handleDisconnectAltProvider(prov.id)}
+                              >
+                                Remover
+                              </button>
+                            )}
+                          </div>
+                          {fb && (
+                            <p style={{ fontSize: 12, marginTop: 6, opacity: 0.85 }}>{fb}</p>
+                          )}
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+              </div>
+            </div>
           </section>
 
           {/* 2. FONTES DE VAGAS — SEMPRE VISÍVEL COM ACCORDIONS DAS 4 CATEGORIAS */}
