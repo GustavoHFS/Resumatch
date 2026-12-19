@@ -1,6 +1,7 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { api, createEmptyMasterProfile, normalizeMasterProfile, SERVER_DISCONNECTED_MESSAGE } from '../api/client';
 import {
+  IconCheck,
   IconChevronDown,
   IconClose,
   IconFile,
@@ -8,9 +9,10 @@ import {
   IconTrash,
   IconUpload,
 } from '../components/Icons';
+import { useToast } from '../components/Toast';
+import { EducationOrderButtons } from '../components/EducationOrderButtons';
 import type { MasterProfile } from '../types/api';
 import styles from './BaseResumePage.module.css';
-import { EducationOrderButtons } from '../components/EducationOrderButtons';
 
 interface Props {
   profile: MasterProfile | null;
@@ -27,7 +29,19 @@ type SectionKey =
   | 'skills'
   | 'languages';
 
+const ANCHOR_ITEMS: Array<{ key: SectionKey; label: string }> = [
+  { key: 'personal', label: 'Dados' },
+  { key: 'summary', label: 'Resumo' },
+  { key: 'experiences', label: 'Experiência' },
+  { key: 'education', label: 'Formação' },
+  { key: 'courses', label: 'Cursos' },
+  { key: 'projects', label: 'Projetos' },
+  { key: 'skills', label: 'Competências' },
+  { key: 'languages', label: 'Idiomas' },
+];
+
 interface AccordionProps {
+  id: string;
   title: string;
   meta: string;
   isOpen: boolean;
@@ -35,8 +49,8 @@ interface AccordionProps {
   children: React.ReactNode;
 }
 
-const AccordionBox: React.FC<AccordionProps> = ({ title, meta, isOpen, onToggle, children }) => (
-  <section className={styles.accordion}>
+const AccordionBox: React.FC<AccordionProps> = ({ id, title, meta, isOpen, onToggle, children }) => (
+  <section id={id} className={styles.accordion}>
     <button
       type="button"
       className={styles.accordionTrigger}
@@ -45,7 +59,7 @@ const AccordionBox: React.FC<AccordionProps> = ({ title, meta, isOpen, onToggle,
     >
       <div className={styles.accordionLeft}>
         <h2 className={styles.accordionTitle}>{title}</h2>
-        <span className={styles.countText}>{meta}</span>
+        <span className={styles.countBadge}>{meta}</span>
       </div>
       <span className={`chevron ${isOpen ? 'chevronOpen' : ''}`}>
         <IconChevronDown size={16} />
@@ -61,6 +75,11 @@ const AccordionBox: React.FC<AccordionProps> = ({ title, meta, isOpen, onToggle,
 
 const makeId = (prefix: string) => `${prefix}_${Math.random().toString(36).slice(2, 9)}`;
 
+const cleanUrlForDisplay = (url: string): string => {
+  const trimmed = (url || '').trim();
+  return trimmed.replace(/^https?:\/\//i, '').replace(/\/+$/, '');
+};
+
 function validSaveDraft(draft: MasterProfile): MasterProfile | null {
   if (draft.header.full_name.trim().length < 2 || draft.header.full_name.length > 140) return null;
   if (draft.header.email && !/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(draft.header.email)) return null;
@@ -73,7 +92,6 @@ function validSaveDraft(draft: MasterProfile): MasterProfile | null {
     ...draft.projects.map((x) => [x.name, x.url ?? '', x.description]),
     ...draft.languages.map((x) => [x.language, x.proficiency]),
   ];
-  // A partially edited item must not disappear from disk until its required title is present.
   if (required.some(([title, ...rest]) => !title.trim() && rest.some((x) => x.trim()))) return null;
   return {
     ...draft,
@@ -86,6 +104,7 @@ function validSaveDraft(draft: MasterProfile): MasterProfile | null {
 }
 
 export const BaseResumePage: React.FC<Props> = ({ profile, onProfileSaved }) => {
+  const { showToast } = useToast();
   const [draft, setDraft] = useState<MasterProfile | null>(
     profile ? normalizeMasterProfile(profile) : null
   );
@@ -101,25 +120,26 @@ export const BaseResumePage: React.FC<Props> = ({ profile, onProfileSaved }) => 
     skills: true,
     languages: false,
   });
-
+  const [expandedLinkDisplay, setExpandedLinkDisplay] = useState<Record<number, boolean>>({});
   const [newSkillText, setNewSkillText] = useState('');
   const [saving, setSaving] = useState(false);
-  const [saveState, setSaveState] = useState('');
-  const [undoDraft, setUndoDraft] = useState<MasterProfile | null>(null);
-  const lastSavedRef = useRef(profile ? JSON.stringify(normalizeMasterProfile(profile)) : '');
-  const failedSnapshotRef = useRef('');
-  const currentDraftRef = useRef(draft);
-  currentDraftRef.current = draft;
   const [importing, setImporting] = useState(false);
   const [importingFileName, setImportingFileName] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  const [lastSavedSnapshot, setLastSavedSnapshot] = useState(
+    profile ? JSON.stringify(normalizeMasterProfile(profile)) : ''
+  );
+
+  const currentDraftRef = useRef(draft);
+  currentDraftRef.current = draft;
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
+
   useEffect(() => {
-    const clear = () => setNotice((current) => current === SERVER_DISCONNECTED_MESSAGE ? null : current);
+    const clear = () =>
+      setNotice((current) => (current === SERVER_DISCONNECTED_MESSAGE ? null : current));
     window.addEventListener('resumatch:api-connected', clear);
     return () => window.removeEventListener('resumatch:api-connected', clear);
   }, []);
-
-  const fileInputRef = useRef<HTMLInputElement | null>(null);
 
   const fetchProfileDirectly = useCallback(async () => {
     setLoading(true);
@@ -127,7 +147,7 @@ export const BaseResumePage: React.FC<Props> = ({ profile, onProfileSaved }) => 
     try {
       const fresh = await api.getProfile();
       if (!currentDraftRef.current) setDraft(fresh);
-      lastSavedRef.current = JSON.stringify(fresh);
+      setLastSavedSnapshot(JSON.stringify(fresh));
       onProfileSaved(fresh);
     } catch (err) {
       setLoadError(
@@ -142,7 +162,11 @@ export const BaseResumePage: React.FC<Props> = ({ profile, onProfileSaved }) => 
 
   useEffect(() => {
     if (profile) {
-      if (!currentDraftRef.current) setDraft(normalizeMasterProfile(profile));
+      const normalized = normalizeMasterProfile(profile);
+      if (!currentDraftRef.current) {
+        setDraft(normalized);
+        setLastSavedSnapshot(JSON.stringify(normalized));
+      }
       setLoadError(null);
       setLoading(false);
     } else if (!currentDraftRef.current) {
@@ -150,44 +174,85 @@ export const BaseResumePage: React.FC<Props> = ({ profile, onProfileSaved }) => 
     }
   }, [profile, fetchProfileDirectly]);
 
-  useEffect(() => {
-    if (!draft || importing || saving) return;
-    const savable = validSaveDraft(draft);
-    if (!savable) return;
-    const snapshot = JSON.stringify(savable);
-    if (snapshot === lastSavedRef.current || snapshot === failedSnapshotRef.current) return;
-    setSaveState('Salvando...');
-    const timer = window.setTimeout(async () => {
-      setSaving(true);
-      try {
-        const res = await api.saveProfile(savable);
-        lastSavedRef.current = snapshot;
-        onProfileSaved(res.profile);
-        setSaveState('Salvo automaticamente');
-      } catch (err) {
-        failedSnapshotRef.current = snapshot;
-        setSaveState('Não foi possível salvar automaticamente');
-        setNotice(err instanceof Error ? err.message : 'Verifique os campos preenchidos.');
-      } finally {
-        setSaving(false);
-      }
-    }, 800);
-    return () => window.clearTimeout(timer);
-  }, [draft, importing, saving, onProfileSaved]);
+  const currentSnapshot = useMemo(() => (draft ? JSON.stringify(draft) : ''), [draft]);
+  const isDirty = Boolean(draft && lastSavedSnapshot && currentSnapshot !== lastSavedSnapshot);
 
-  const removeItem = (key: 'experiences' | 'education' | 'courses' | 'projects' | 'languages', idx: number) => {
+  useEffect(() => {
+    if (!isDirty) return;
+    const handleBeforeUnload = (e: BeforeUnloadEvent) => {
+      e.preventDefault();
+      e.returnValue = '';
+    };
+    window.addEventListener('beforeunload', handleBeforeUnload);
+    return () => window.removeEventListener('beforeunload', handleBeforeUnload);
+  }, [isDirty]);
+
+  const handleSave = useCallback(async () => {
+    const activeDraft = currentDraftRef.current;
+    if (!activeDraft || saving) return;
+    const savable = validSaveDraft(activeDraft);
+    if (!savable) {
+      setNotice('Preencha o nome completo e os títulos dos itens iniciados antes de salvar.');
+      return;
+    }
+    setSaving(true);
+    setNotice(null);
+    try {
+      const res = await api.saveProfile(savable);
+      const savedNormalized = normalizeMasterProfile(res.profile);
+      setLastSavedSnapshot(JSON.stringify(savedNormalized));
+      setDraft(savedNormalized);
+      onProfileSaved(savedNormalized);
+      showToast({ message: 'Currículo Base salvo', tone: 'success' });
+    } catch (err) {
+      setNotice(err instanceof Error ? err.message : 'Verifique os campos preenchidos.');
+    } finally {
+      setSaving(false);
+    }
+  }, [onProfileSaved, saving, showToast]);
+
+  useEffect(() => {
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') {
+        e.preventDefault();
+        void handleSave();
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [handleSave]);
+
+  const removeItem = (
+    key: 'experiences' | 'education' | 'courses' | 'projects' | 'languages',
+    idx: number
+  ) => {
     if (!draft) return;
+    const previousDraft = draft;
     const item = draft[key][idx];
     const filled = Object.entries(item).some(([field, value]) => field !== 'id' && Boolean(value));
-    if (filled) {
-      setUndoDraft(draft);
-      setNotice('Item excluído. Você pode desfazer esta alteração.');
-    }
     setDraft({ ...draft, [key]: draft[key].filter((_, i) => i !== idx) });
+    if (filled) {
+      showToast({
+        message: 'Item removido do rascunho',
+        tone: 'neutral',
+        actionLabel: 'Desfazer',
+        durationMs: 6000,
+        onAction: () => {
+          setDraft(previousDraft);
+        },
+      });
+    }
   };
 
   const toggleSection = (key: SectionKey) => {
     setOpenSections((prev) => ({ ...prev, [key]: !prev[key] }));
+  };
+
+  const jumpToSection = (key: SectionKey) => {
+    setOpenSections((prev) => ({ ...prev, [key]: true }));
+    window.requestAnimationFrame(() => {
+      document.getElementById(`resume-sec-${key}`)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    });
   };
 
   const handleUploadFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -206,42 +271,20 @@ export const BaseResumePage: React.FC<Props> = ({ profile, onProfileSaved }) => 
         summary: true,
         experiences: true,
         education: true,
-        courses: res.profile_draft.courses.length > 0,
+        courses: false,
         projects: res.profile_draft.projects.length > 0,
         skills: true,
         languages: res.profile_draft.languages.length > 0,
       });
       const warnSuffix = res.warnings.length > 0 ? ` (${res.warnings[0]})` : '';
       setNotice(
-        `Blocos importados de "${file.name}". Revise os campos abaixo e clique em Salvar Alterações.${warnSuffix}`
+        `Blocos importados de "${file.name}". Revise os campos abaixo e salve as alterações.${warnSuffix}`
       );
     } catch (err) {
       setNotice(err instanceof Error ? err.message : 'Falha ao importar o arquivo.');
     } finally {
       setImporting(false);
       setImportingFileName(null);
-    }
-  };
-
-  const handleSave = async () => {
-    if (!draft) return;
-    const savable = validSaveDraft(draft);
-    if (!savable) {
-      setNotice('Preencha o nome e os títulos dos itens iniciados antes de salvar.');
-      return;
-    }
-    setSaving(true);
-    setNotice(null);
-    try {
-      const res = await api.saveProfile(savable);
-      lastSavedRef.current = JSON.stringify(res.profile);
-      if (currentDraftRef.current === draft) setDraft(res.profile);
-      onProfileSaved(res.profile);
-      setNotice('Currículo Base salvo com sucesso.');
-    } catch (err) {
-      setNotice(err instanceof Error ? err.message : 'Verifique os campos preenchidos.');
-    } finally {
-      setSaving(false);
     }
   };
 
@@ -286,17 +329,19 @@ export const BaseResumePage: React.FC<Props> = ({ profile, onProfileSaved }) => 
           <div className={styles.headerActions}>
             <button
               type="button"
-              className="btnGhost"
+              className="btn-primary"
               onClick={() => void fetchProfileDirectly()}
             >
               Tentar novamente
             </button>
             <button
               type="button"
-              className="btnSubtle"
+              className="btn-secondary"
               onClick={() => {
                 setLoadError(null);
-                setDraft(createEmptyMasterProfile());
+                const empty = createEmptyMasterProfile();
+                setDraft(empty);
+                setLastSavedSnapshot(JSON.stringify(empty));
               }}
             >
               Iniciar currículo em branco
@@ -315,76 +360,125 @@ export const BaseResumePage: React.FC<Props> = ({ profile, onProfileSaved }) => 
   const safeSkills = draft.skills ?? [];
   const safeLanguages = draft.languages ?? [];
 
+  const isResumeEmpty =
+    !draft.header?.full_name?.trim() &&
+    !draft.summary?.trim() &&
+    safeExperiences.length === 0 &&
+    safeEducation.length === 0 &&
+    safeCourses.length === 0 &&
+    safeSkills.length === 0;
+
   return (
     <div className={styles.page}>
-      <div className={styles.headerRow}>
-        <div>
+      <input
+        ref={fileInputRef}
+        type="file"
+        accept=".pdf,.docx"
+        className={styles.hiddenFile}
+        onChange={handleUploadFile}
+      />
+
+      {/* Sticky Top Bar */}
+      <div className={styles.resumeStickyBar}>
+        <div className={styles.stickyLeft}>
           <h1 className={styles.pageTitle}>Currículo Base</h1>
-          <p className={styles.pageSubtitle}>
-            Mantenha todo o seu histórico completo aqui; o Estúdio adapta automaticamente para cada vaga.
-          </p>
+          <nav className={styles.anchorNav} aria-label="Atalhos das seções">
+            {ANCHOR_ITEMS.map(({ key, label }) => (
+              <button
+                key={key}
+                type="button"
+                className={styles.anchorPill}
+                onClick={() => jumpToSection(key)}
+              >
+                {label}
+              </button>
+            ))}
+          </nav>
         </div>
 
         <div className={styles.headerActions}>
-          <span role="status" aria-live="polite">{saveState}</span>
-          <button type="button" className="btnGhost" disabled={saving} onClick={handleSave}>
-            {saving ? 'Salvando...' : 'Salvar Alterações'}
+          <button
+            type="button"
+            className="btn-secondary btnSmall"
+            disabled={importing}
+            onClick={() => fileInputRef.current?.click()}
+          >
+            <IconUpload size={14} />
+            <span>{importing ? 'Lendo...' : 'Importar PDF/DOCX'}</span>
           </button>
+
+          {isDirty ? (
+            <>
+              <span className={styles.dirtyIndicator} role="status" aria-live="polite">
+                • Não salvo
+              </span>
+              <button
+                type="button"
+                className="btn-primary"
+                disabled={saving}
+                onClick={() => void handleSave()}
+              >
+                {saving ? 'Salvando...' : 'Salvar alterações'}
+              </button>
+            </>
+          ) : (
+            <button
+              type="button"
+              className={styles.savedBtn}
+              disabled={saving}
+              onClick={() => void handleSave()}
+              title="Salvo (Ctrl+S)"
+            >
+              <span className={styles.savedIcon}>
+                <IconCheck size={14} />
+              </span>
+              <span>{saving ? 'Salvando...' : 'Salvo'}</span>
+            </button>
+          )}
         </div>
       </div>
 
-      {/* Highlighted Smart Block-Grouping Import Card */}
-      <div className={styles.importBanner}>
-        <input
-          ref={fileInputRef}
-          type="file"
-          accept=".pdf,.docx"
-          className={styles.hiddenFile}
-          onChange={handleUploadFile}
-        />
-        <div className={styles.importInfo}>
-          <span className={styles.importIconWrap}>
-            <IconFile size={18} />
-          </span>
-          <div>
-            <h2 className={styles.importTitle}>
-              {importing
-                ? `Agrupando blocos de "${importingFileName}"...`
-                : 'Importar Currículo Existente (.PDF ou .DOCX)'}
-            </h2>
-            <p className={styles.importDesc}>
-              {importing
-                ? 'Identificando formação acadêmica, experiências, cursos, competências e contatos em blocos completos.'
-                : 'Envie seu arquivo atual para preencher automaticamente formação, experiências, cursos e competências.'}
-            </p>
+      {/* Large Import Banner — shown only when empty */}
+      {isResumeEmpty && (
+        <div className={styles.importBanner}>
+          <div className={styles.importInfo}>
+            <span className={styles.importIconWrap}>
+              <IconFile size={18} />
+            </span>
+            <div>
+              <h2 className={styles.importTitle}>
+                {importing
+                  ? `Agrupando blocos de "${importingFileName}"...`
+                  : 'Importar Currículo Existente (.PDF ou .DOCX)'}
+              </h2>
+              <p className={styles.importDesc}>
+                {importing
+                  ? 'Identificando formação acadêmica, experiências, cursos, competências e contatos em blocos completos.'
+                  : 'Envie seu arquivo atual para preencher automaticamente formação, experiências, cursos e competências.'}
+              </p>
+            </div>
           </div>
+          <button
+            type="button"
+            className="btn-secondary"
+            disabled={importing}
+            onClick={() => fileInputRef.current?.click()}
+          >
+            <IconUpload size={15} />
+            <span>{importing ? 'Lendo blocos...' : 'Selecionar PDF ou DOCX'}</span>
+          </button>
         </div>
-        <button
-          type="button"
-          className="btnSubtle"
-          disabled={importing}
-          onClick={() => fileInputRef.current?.click()}
-        >
-          <IconUpload size={15} />
-          <span>{importing ? 'Lendo blocos...' : 'Selecionar PDF ou DOCX'}</span>
-        </button>
-      </div>
+      )}
 
       {notice && (
         <div className="noticeBar" role="status">
           <span>{notice}</span>
-          {undoDraft && (
-            <button type="button" className="btnSubtle btnSmall" onClick={() => {
-              setDraft(undoDraft);
-              setUndoDraft(null);
-              setNotice('Exclusão desfeita.');
-            }}>Desfazer</button>
-          )}
           <button
             type="button"
-            className="iconBtn"
+            className="btn-icon"
             onClick={() => setNotice(null)}
             aria-label="Fechar aviso"
+            title="Fechar aviso"
           >
             <IconClose size={15} />
           </button>
@@ -394,12 +488,13 @@ export const BaseResumePage: React.FC<Props> = ({ profile, onProfileSaved }) => 
       <div className={styles.accordionList}>
         {/* 1. DADOS PESSOAIS */}
         <AccordionBox
+          id="resume-sec-personal"
           title="Dados Pessoais"
           meta={`${safeLinks.length} link(s)`}
           isOpen={openSections.personal}
           onToggle={() => toggleSection('personal')}
         >
-          <div className={styles.grid3}>
+          <div className={styles.personalRow1}>
             <div className="field">
               <label className="label">Nome completo</label>
               <input
@@ -437,7 +532,7 @@ export const BaseResumePage: React.FC<Props> = ({ profile, onProfileSaved }) => 
             </div>
           </div>
 
-          <div className={styles.grid3}>
+          <div className={styles.personalRow2}>
             <div className="field">
               <label className="label">Cidade</label>
               <input
@@ -449,12 +544,16 @@ export const BaseResumePage: React.FC<Props> = ({ profile, onProfileSaved }) => 
               />
             </div>
             <div className="field">
-              <label className="label">Estado</label>
+              <label className="label">Estado/UF</label>
               <input
                 className="input"
+                maxLength={2}
                 value={draft.header.state}
                 onChange={(e) =>
-                  setDraft({ ...draft, header: { ...draft.header, state: e.target.value } })
+                  setDraft({
+                    ...draft,
+                    header: { ...draft.header, state: e.target.value.toUpperCase() },
+                  })
                 }
               />
             </div>
@@ -474,11 +573,11 @@ export const BaseResumePage: React.FC<Props> = ({ profile, onProfileSaved }) => 
             </div>
           </div>
 
-          <div className={styles.itemTopBar}>
+          <div className={styles.sectionActionRow}>
             <span className="label">Links (GitHub, LinkedIn, Portfólio)</span>
             <button
               type="button"
-              className="btnSubtle btnSmall"
+              className={`btn-secondary btnSmall ${styles.addRightBtn}`}
               onClick={() =>
                 setDraft({
                   ...draft,
@@ -501,86 +600,118 @@ export const BaseResumePage: React.FC<Props> = ({ profile, onProfileSaved }) => 
             </button>
           </div>
 
-          {safeLinks.map((lnk, idx) => (
-            <div key={idx} className={styles.itemBlock}>
-              <div className={styles.itemTopBar}>
-                <span className={styles.itemLabel}>Link {idx + 1}</span>
-                <button
-                  type="button"
-                  className="iconBtn"
-                  title="Excluir link"
-                  onClick={() =>
-                    setDraft({
-                      ...draft,
-                      header: {
-                        ...draft.header,
-                        links: draft.header.links.filter((_, i) => i !== idx),
-                      },
-                    })
-                  }
-                >
-                  <IconTrash size={15} />
-                </button>
+          {safeLinks.map((lnk, idx) => {
+            const cleanUrl = cleanUrlForDisplay(lnk.url);
+            const hasCustomText = Boolean(lnk.display_text.trim() && lnk.display_text.trim() !== cleanUrl);
+            const showDisplayField = hasCustomText || Boolean(expandedLinkDisplay[idx]);
+
+            return (
+              <div key={idx} className={styles.itemBlock}>
+                <div className={styles.repeatableHeader}>
+                  <span className={styles.repeatableTitle}>Link {idx + 1}</span>
+                </div>
+                <div className={styles.linkGrid}>
+                  <div className="field">
+                    <label className="label">Nome</label>
+                    <input
+                      className="input"
+                      value={lnk.label}
+                      onChange={(e) => {
+                        const next = [...draft.header.links];
+                        next[idx] = { ...lnk, label: e.target.value };
+                        setDraft({ ...draft, header: { ...draft.header, links: next } });
+                      }}
+                    />
+                  </div>
+                  <div className="field">
+                    <label className="label">URL (https://)</label>
+                    <input
+                      className="input"
+                      value={lnk.url}
+                      onChange={(e) => {
+                        const next = [...draft.header.links];
+                        next[idx] = { ...lnk, url: e.target.value };
+                        setDraft({ ...draft, header: { ...draft.header, links: next } });
+                      }}
+                    />
+                    <div className={styles.linkHelper}>
+                      <span>Exibido no PDF como: {cleanUrl || '—'}</span>
+                      {!hasCustomText && (
+                        <button
+                          type="button"
+                          className={styles.inlineLinkBtn}
+                          onClick={() =>
+                            setExpandedLinkDisplay((prev) => ({
+                              ...prev,
+                              [idx]: !prev[idx],
+                            }))
+                          }
+                        >
+                          {showDisplayField ? 'Ocultar texto' : 'Personalizar texto'}
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                  <div className={styles.linkRemoveSlot}>
+                    <button
+                      type="button"
+                      className={styles.repeatableActionBtn}
+                      aria-label={`Excluir link ${idx + 1}`}
+                      title="Excluir link"
+                      onClick={() =>
+                        setDraft({
+                          ...draft,
+                          header: {
+                            ...draft.header,
+                            links: draft.header.links.filter((_, i) => i !== idx),
+                          },
+                        })
+                      }
+                    >
+                      <IconTrash size={14} />
+                    </button>
+                  </div>
+                </div>
+
+                {showDisplayField && (
+                  <div className="field">
+                    <label className="label">Texto exibido</label>
+                    <input
+                      className="input"
+                      value={lnk.display_text}
+                      placeholder={cleanUrl}
+                      onChange={(e) => {
+                        const next = [...draft.header.links];
+                        next[idx] = { ...lnk, display_text: e.target.value };
+                        setDraft({ ...draft, header: { ...draft.header, links: next } });
+                      }}
+                    />
+                  </div>
+                )}
               </div>
-              <div className={styles.grid3}>
-                <div className="field">
-                  <label className="label">Nome</label>
-                  <input
-                    className="input"
-                    value={lnk.label}
-                    onChange={(e) => {
-                      const next = [...draft.header.links];
-                      next[idx] = { ...lnk, label: e.target.value };
-                      setDraft({ ...draft, header: { ...draft.header, links: next } });
-                    }}
-                  />
-                </div>
-                <div className="field">
-                  <label className="label">URL (https://)</label>
-                  <input
-                    className="input"
-                    value={lnk.url}
-                    onChange={(e) => {
-                      const next = [...draft.header.links];
-                      next[idx] = { ...lnk, url: e.target.value };
-                      setDraft({ ...draft, header: { ...draft.header, links: next } });
-                    }}
-                  />
-                </div>
-                <div className="field">
-                  <label className="label">Texto exibido</label>
-                  <input
-                    className="input"
-                    value={lnk.display_text}
-                    onChange={(e) => {
-                      const next = [...draft.header.links];
-                      next[idx] = { ...lnk, display_text: e.target.value };
-                      setDraft({ ...draft, header: { ...draft.header, links: next } });
-                    }}
-                  />
-                </div>
-              </div>
-            </div>
-          ))}
+            );
+          })}
         </AccordionBox>
 
         {/* 2. RESUMO GERAL */}
         <AccordionBox
+          id="resume-sec-summary"
           title="Resumo Geral"
           meta={draft.summary.trim() ? 'Preenchido' : 'Vazio'}
           isOpen={openSections.summary}
           onToggle={() => toggleSection('summary')}
         >
-          <div className={styles.itemTopBar}>
+          <div className={styles.sectionActionRow}>
             <span className="label">Apresentação livre sobre sua trajetória e objetivos</span>
             {draft.summary && (
               <button
                 type="button"
-                className="iconBtn"
+                className={styles.repeatableActionBtn}
+                aria-label="Limpar resumo"
                 title="Limpar resumo"
                 onClick={() => setDraft({ ...draft, summary: '' })}
               >
-                <IconTrash size={15} />
+                <IconTrash size={14} />
               </button>
             )}
           </div>
@@ -595,15 +726,16 @@ export const BaseResumePage: React.FC<Props> = ({ profile, onProfileSaved }) => 
 
         {/* 3. EXPERIÊNCIAS PROFISSIONAIS */}
         <AccordionBox
+          id="resume-sec-experiences"
           title="Experiências Profissionais"
           meta={String(safeExperiences.length)}
           isOpen={openSections.experiences}
           onToggle={() => toggleSection('experiences')}
         >
-          <div>
+          <div className={styles.sectionActionRow}>
             <button
               type="button"
-              className="btnSubtle btnSmall"
+              className={`btn-secondary btnSmall ${styles.addRightBtn}`}
               onClick={() =>
                 setDraft({
                   ...draft,
@@ -628,22 +760,22 @@ export const BaseResumePage: React.FC<Props> = ({ profile, onProfileSaved }) => 
 
           {safeExperiences.map((exp, idx) => (
             <div key={exp.id} className={styles.itemBlock}>
-              <div className={styles.itemTopBar}>
-                <span className={styles.itemLabel}>
-                  {exp.role || `Experiência ${idx + 1}`}
-                  {exp.company ? ` · ${exp.company}` : ''}
-                </span>
-                <button
-                  type="button"
-                  className="iconBtn"
-                  title="Excluir experiência"
-                  onClick={() => removeItem('experiences', idx)}
-                >
-                  <IconTrash size={15} />
-                </button>
+              <div className={styles.repeatableHeader}>
+                <span className={styles.repeatableTitle}>Experiência {idx + 1}</span>
+                <div className={styles.repeatableActions}>
+                  <button
+                    type="button"
+                    className={styles.repeatableActionBtn}
+                    aria-label={`Excluir experiência ${idx + 1}`}
+                    title="Excluir experiência"
+                    onClick={() => removeItem('experiences', idx)}
+                  >
+                    <IconTrash size={14} />
+                  </button>
+                </div>
               </div>
 
-              <div className={styles.grid2}>
+              <div className={styles.expRow1}>
                 <div className="field">
                   <label className="label">Cargo</label>
                   <input
@@ -672,7 +804,7 @@ export const BaseResumePage: React.FC<Props> = ({ profile, onProfileSaved }) => 
                 </div>
               </div>
 
-              <div className={styles.grid2}>
+              <div className={styles.expRow2}>
                 <div className="field">
                   <label className="label">Período</label>
                   <input
@@ -703,8 +835,7 @@ export const BaseResumePage: React.FC<Props> = ({ profile, onProfileSaved }) => 
 
               <div className="field">
                 <label className="label">
-                  O que você fazia na função (descreva livremente suas rotinas, ferramentas e
-                  entregas)
+                  O que você fazia na função (descreva livremente suas rotinas, ferramentas e entregas)
                 </label>
                 <textarea
                   className={`textarea ${styles.richTextarea}`}
@@ -723,15 +854,16 @@ export const BaseResumePage: React.FC<Props> = ({ profile, onProfileSaved }) => 
 
         {/* 4. FORMAÇÃO ACADÊMICA */}
         <AccordionBox
+          id="resume-sec-education"
           title="Formação Acadêmica"
           meta={String(safeEducation.length)}
           isOpen={openSections.education}
           onToggle={() => toggleSection('education')}
         >
-          <div>
+          <div className={styles.sectionActionRow}>
             <button
               type="button"
-              className="btnSubtle btnSmall"
+              className={`btn-secondary btnSmall ${styles.addRightBtn}`}
               onClick={() =>
                 setDraft({
                   ...draft,
@@ -749,24 +881,32 @@ export const BaseResumePage: React.FC<Props> = ({ profile, onProfileSaved }) => 
 
           {safeEducation.map((edu, idx) => (
             <div key={edu.id} className={styles.itemBlock}>
-              <div className={styles.itemTopBar}>
-                <span className={styles.itemLabel}>{edu.degree || `Formação ${idx + 1}`}</span>
-                <EducationOrderButtons index={idx} count={safeEducation.length} onMove={(delta) => {
-                  const education = [...draft.education];
-                  [education[idx], education[idx + delta]] = [education[idx + delta], education[idx]];
-                  setDraft({ ...draft, education, education_order_manual: true });
-                }} />
-                <button
-                  type="button"
-                  className="iconBtn"
-                  title="Excluir formação"
-                  onClick={() => removeItem('education', idx)}
-                >
-                  <IconTrash size={15} />
-                </button>
+              <div className={styles.repeatableHeader}>
+                <span className={styles.repeatableTitle}>Formação {idx + 1}</span>
+                <div className={styles.repeatableActions}>
+                  <EducationOrderButtons
+                    index={idx}
+                    count={safeEducation.length}
+                    buttonClassName={styles.repeatableActionBtn}
+                    onMove={(delta) => {
+                      const education = [...draft.education];
+                      [education[idx], education[idx + delta]] = [education[idx + delta], education[idx]];
+                      setDraft({ ...draft, education, education_order_manual: true });
+                    }}
+                  />
+                  <button
+                    type="button"
+                    className={styles.repeatableActionBtn}
+                    aria-label={`Excluir formação ${idx + 1}`}
+                    title="Excluir formação"
+                    onClick={() => removeItem('education', idx)}
+                  >
+                    <IconTrash size={14} />
+                  </button>
+                </div>
               </div>
 
-              <div className={styles.grid2}>
+              <div className={styles.eduRow1}>
                 <div className="field">
                   <label className="label">Curso / Grau</label>
                   <input
@@ -780,6 +920,18 @@ export const BaseResumePage: React.FC<Props> = ({ profile, onProfileSaved }) => 
                   />
                 </div>
                 <div className="field">
+                  <label className="label">Período / Situação</label>
+                  <input
+                    className="input"
+                    value={edu.period}
+                    onChange={(e) => {
+                      const next = [...draft.education];
+                      next[idx] = { ...edu, period: e.target.value };
+                      setDraft({ ...draft, education: next });
+                    }}
+                  />
+                </div>
+                <div className={`field ${styles.fullSpan}`}>
                   <label className="label">Instituição</label>
                   <input
                     className="input"
@@ -792,36 +944,22 @@ export const BaseResumePage: React.FC<Props> = ({ profile, onProfileSaved }) => 
                   />
                 </div>
               </div>
-
-              <div className={styles.grid2}>
-                <div className="field">
-                  <label className="label">Período / Situação</label>
-                  <input
-                    className="input"
-                    value={edu.period}
-                    onChange={(e) => {
-                      const next = [...draft.education];
-                      next[idx] = { ...edu, period: e.target.value };
-                      setDraft({ ...draft, education: next });
-                    }}
-                  />
-                </div>
-              </div>
             </div>
           ))}
         </AccordionBox>
 
         {/* 5. CURSOS E CERTIFICAÇÕES */}
         <AccordionBox
+          id="resume-sec-courses"
           title="Cursos e Certificações"
           meta={String(safeCourses.length)}
           isOpen={openSections.courses}
           onToggle={() => toggleSection('courses')}
         >
-          <div>
+          <div className={styles.sectionActionRow}>
             <button
               type="button"
-              className="btnSubtle btnSmall"
+              className={`btn-secondary btnSmall ${styles.addRightBtn}`}
               onClick={() =>
                 setDraft({
                   ...draft,
@@ -846,19 +984,22 @@ export const BaseResumePage: React.FC<Props> = ({ profile, onProfileSaved }) => 
 
           {safeCourses.map((crs, idx) => (
             <div key={crs.id} className={styles.itemBlock}>
-              <div className={styles.itemTopBar}>
-                <span className={styles.itemLabel}>{crs.title || `Curso ${idx + 1}`}</span>
-                <button
-                  type="button"
-                  className="iconBtn"
-                  title="Excluir curso"
-                  onClick={() => removeItem('courses', idx)}
-                >
-                  <IconTrash size={15} />
-                </button>
+              <div className={styles.repeatableHeader}>
+                <span className={styles.repeatableTitle}>Curso {idx + 1}</span>
+                <div className={styles.repeatableActions}>
+                  <button
+                    type="button"
+                    className={styles.repeatableActionBtn}
+                    aria-label={`Excluir curso ${idx + 1}`}
+                    title="Excluir curso"
+                    onClick={() => removeItem('courses', idx)}
+                  >
+                    <IconTrash size={14} />
+                  </button>
+                </div>
               </div>
 
-              <div className={styles.grid2}>
+              <div className={styles.eduRow1}>
                 <div className="field">
                   <label className="label">Título</label>
                   <input
@@ -935,15 +1076,16 @@ export const BaseResumePage: React.FC<Props> = ({ profile, onProfileSaved }) => 
 
         {/* 6. PROJETOS */}
         <AccordionBox
+          id="resume-sec-projects"
           title="Projetos"
           meta={String(safeProjects.length)}
           isOpen={openSections.projects}
           onToggle={() => toggleSection('projects')}
         >
-          <div>
+          <div className={styles.sectionActionRow}>
             <button
               type="button"
-              className="btnSubtle btnSmall"
+              className={`btn-secondary btnSmall ${styles.addRightBtn}`}
               onClick={() =>
                 setDraft({
                   ...draft,
@@ -966,19 +1108,22 @@ export const BaseResumePage: React.FC<Props> = ({ profile, onProfileSaved }) => 
 
           {safeProjects.map((prj, idx) => (
             <div key={prj.id} className={styles.itemBlock}>
-              <div className={styles.itemTopBar}>
-                <span className={styles.itemLabel}>{prj.name || `Projeto ${idx + 1}`}</span>
-                <button
-                  type="button"
-                  className="iconBtn"
-                  title="Excluir projeto"
-                  onClick={() => removeItem('projects', idx)}
-                >
-                  <IconTrash size={15} />
-                </button>
+              <div className={styles.repeatableHeader}>
+                <span className={styles.repeatableTitle}>Projeto {idx + 1}</span>
+                <div className={styles.repeatableActions}>
+                  <button
+                    type="button"
+                    className={styles.repeatableActionBtn}
+                    aria-label={`Excluir projeto ${idx + 1}`}
+                    title="Excluir projeto"
+                    onClick={() => removeItem('projects', idx)}
+                  >
+                    <IconTrash size={14} />
+                  </button>
+                </div>
               </div>
 
-              <div className={styles.grid2}>
+              <div className={styles.eduRow1}>
                 <div className="field">
                   <label className="label">Nome do projeto</label>
                   <input
@@ -1025,6 +1170,7 @@ export const BaseResumePage: React.FC<Props> = ({ profile, onProfileSaved }) => 
 
         {/* 7. COMPETÊNCIAS */}
         <AccordionBox
+          id="resume-sec-skills"
           title="Competências"
           meta={String(safeSkills.length)}
           isOpen={openSections.skills}
@@ -1043,7 +1189,7 @@ export const BaseResumePage: React.FC<Props> = ({ profile, onProfileSaved }) => 
                 }
               }}
             />
-            <button type="button" className="btnSubtle" onClick={addSkillTag}>
+            <button type="button" className="btn-secondary" onClick={addSkillTag}>
               Adicionar
             </button>
           </div>
@@ -1056,6 +1202,7 @@ export const BaseResumePage: React.FC<Props> = ({ profile, onProfileSaved }) => 
                   <button
                     type="button"
                     className={styles.chipRemove}
+                    aria-label={`Remover ${skill}`}
                     title={`Remover ${skill}`}
                     onClick={() =>
                       setDraft({
@@ -1074,15 +1221,16 @@ export const BaseResumePage: React.FC<Props> = ({ profile, onProfileSaved }) => 
 
         {/* 8. IDIOMAS */}
         <AccordionBox
+          id="resume-sec-languages"
           title="Idiomas"
           meta={String(safeLanguages.length)}
           isOpen={openSections.languages}
           onToggle={() => toggleSection('languages')}
         >
-          <div>
+          <div className={styles.sectionActionRow}>
             <button
               type="button"
-              className="btnSubtle btnSmall"
+              className={`btn-secondary btnSmall ${styles.addRightBtn}`}
               onClick={() =>
                 setDraft({
                   ...draft,
@@ -1100,16 +1248,19 @@ export const BaseResumePage: React.FC<Props> = ({ profile, onProfileSaved }) => 
 
           {safeLanguages.map((lng, idx) => (
             <div key={lng.id} className={styles.itemBlock}>
-              <div className={styles.itemTopBar}>
-                <span className={styles.itemLabel}>{lng.language || `Idioma ${idx + 1}`}</span>
-                <button
-                  type="button"
-                  className="iconBtn"
-                  title="Excluir idioma"
-                  onClick={() => removeItem('languages', idx)}
-                >
-                  <IconTrash size={15} />
-                </button>
+              <div className={styles.repeatableHeader}>
+                <span className={styles.repeatableTitle}>Idioma {idx + 1}</span>
+                <div className={styles.repeatableActions}>
+                  <button
+                    type="button"
+                    className={styles.repeatableActionBtn}
+                    aria-label={`Excluir idioma ${idx + 1}`}
+                    title="Excluir idioma"
+                    onClick={() => removeItem('languages', idx)}
+                  >
+                    <IconTrash size={14} />
+                  </button>
+                </div>
               </div>
               <div className={styles.grid2}>
                 <div className="field">
