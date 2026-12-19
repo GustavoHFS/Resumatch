@@ -353,14 +353,17 @@
 }
 
 .stageEmpty {
-  display: grid;
-  place-items: center;
+  display: flex;
+  align-items: center;
+  justify-content: center;
 }
 
 .a4Wireframe {
   position: relative;
   aspect-ratio: 210 / 297;
-  width: min(100%, 380px);
+  width: 100%;
+  max-width: 380px;
+  flex-shrink: 0;
   background: var(--bg-surface);
   border: 1px solid var(--border-subtle);
   border-radius: var(--radius-md);
