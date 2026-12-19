@@ -20,7 +20,7 @@ from app.models import (
 from scripts.bootstrap_demo import bootstrap_demo_workspace
 from scripts.check_privacy import run_scan
 from scripts.install_hooks import HOOK_MARKER, install_pre_commit_hook, is_hook_installed
-from scripts.migrate_profile_v2 import convert_v1_dict_to_v2
+from scripts.migrations.migrate_profile_v2 import convert_v1_dict_to_v2
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 EXAMPLES_DIR = REPO_ROOT / "backend" / "tests" / "fixtures" / "demo_examples"
