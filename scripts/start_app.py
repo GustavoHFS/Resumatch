@@ -191,8 +191,70 @@ def ensure_frontend_build(force_rebuild: bool = False) -> None:
     )
 
 
+def _find_chromium_browser() -> str | None:
+    if sys.platform != "win32":
+        return None
+    bases = [
+        os.environ.get("ProgramFiles", ""),
+        os.environ.get("ProgramFiles(x86)", ""),
+        os.environ.get("LOCALAPPDATA", ""),
+    ]
+    rel_paths = [
+        r"Microsoft\Edge\Application\msedge.exe",
+        r"Google\Chrome\Application\chrome.exe",
+        r"BraveSoftware\Brave-Browser\Application\brave.exe",
+    ]
+    for rel in rel_paths:
+        for base in bases:
+            if not base:
+                continue
+            candidate = Path(base) / rel
+            if candidate.is_file():
+                return str(candidate)
+    try:
+        import winreg
+
+        for exe in ("msedge.exe", "chrome.exe", "brave.exe"):
+            subkey = rf"SOFTWARE\Microsoft\Windows\CurrentVersion\App Paths\{exe}"
+            for root in (winreg.HKEY_CURRENT_USER, winreg.HKEY_LOCAL_MACHINE):
+                try:
+                    with winreg.OpenKey(root, subkey) as key:
+                        raw, _ = winreg.QueryValueEx(key, None)
+                        candidate = str(raw).strip().strip('"')
+                        if candidate and Path(candidate).is_file():
+                            return candidate
+                except OSError:
+                    continue
+    except ImportError:
+        pass
+    return None
+
+
 def _open_app_window(url: str) -> None:
-    webbrowser.open(url.rstrip("/") + "/")
+    target = url.rstrip("/") + "/"
+    browser_exe = _find_chromium_browser()
+    if browser_exe:
+        try:
+            local_app = os.environ.get("LOCALAPPDATA") or str(Path.home() / "AppData" / "Local")
+            profile_dir = Path(local_app) / "Resumatch" / "window_profile"
+            profile_dir.mkdir(parents=True, exist_ok=True)
+            subprocess.Popen(
+                [
+                    browser_exe,
+                    f"--app={target}",
+                    f"--user-data-dir={profile_dir}",
+                    "--no-first-run",
+                    "--no-default-browser-check",
+                    "--window-size=1280,760",
+                ],
+                creationflags=WIN_NO_WINDOW,
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+            )
+            return
+        except OSError:
+            pass
+    webbrowser.open(target)
 
 
 def _open_dedicated_window_when_ready(host: str, port: int) -> None:

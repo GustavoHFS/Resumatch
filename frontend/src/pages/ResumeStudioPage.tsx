@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { api, SERVER_DISCONNECTED_MESSAGE } from '../api/client';
+import { handleExternalLinkClick } from '../utils/externalLinks';
 import { GoogleConnectCard } from '../components/GoogleConnectCard';
 import {
   IconArrowDown,
@@ -465,7 +466,14 @@ export const ResumeStudioPage: React.FC<Props> = ({
         {downloadJob && (
           <div className="noticeBar">
             {downloadJob.url && !downloadJob.url.startsWith('https://manual.resumatch.local/') && (
-              <a className="btnSubtle btnSmall" href={downloadJob.url} target="_blank" rel="noreferrer">Abrir Vaga ↗</a>
+              <a
+                className="btnSubtle btnSmall"
+                href={downloadJob.url}
+                onClick={(e) => handleExternalLinkClick(e, downloadJob.url)}
+                rel="noreferrer"
+              >
+                Abrir Vaga ↗
+              </a>
             )}
             <button type="button" className="btnGhost btnSmall" onClick={async () => {
               try {

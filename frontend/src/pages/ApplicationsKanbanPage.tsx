@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { api, SERVER_DISCONNECTED_MESSAGE } from '../api/client';
+import { handleExternalLinkClick } from '../utils/externalLinks';
 import { IconClose, IconExternal, IconFile, IconTrash } from '../components/Icons';
 import type { ApplicationCard, JobListItem, KanbanStage } from '../types/api';
 import styles from './ApplicationsKanbanPage.module.css';
@@ -155,7 +156,14 @@ export const ApplicationsKanbanPage: React.FC<{
                         {col.key === 'ready' && (
                           <div className={styles.quickActions}>
                             {card.job.original_url && !card.job.original_url.startsWith('https://manual.resumatch.local/') && !card.job.original_url.includes('vaga-manual.local') && (
-                              <a href={card.job.original_url} target="_blank" rel="noreferrer" className="btnSubtle btnSmall">Abrir Vaga ↗</a>
+                              <a
+                                href={card.job.original_url}
+                                onClick={(e) => handleExternalLinkClick(e, card.job.original_url)}
+                                rel="noreferrer"
+                                className="btnSubtle btnSmall"
+                              >
+                                Abrir Vaga ↗
+                              </a>
                             )}
                             <button type="button" className="btnGhost btnSmall" onClick={() => void handleMoveStage(card.opportunity_id, 'sent')}>
                               Já enviei ✓
@@ -198,7 +206,7 @@ export const ApplicationsKanbanPage: React.FC<{
                           {card.job.original_url && (
                             <a
                               href={card.job.original_url}
-                              target="_blank"
+                              onClick={(e) => handleExternalLinkClick(e, card.job.original_url)}
                               rel="noreferrer"
                               className="iconBtn"
                               title="Abrir anúncio original"

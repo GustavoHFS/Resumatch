@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { api, SERVER_DISCONNECTED_MESSAGE } from '../api/client';
+import { handleExternalLinkClick } from '../utils/externalLinks';
 import {
   IconClose,
   IconExternal,
@@ -415,7 +416,7 @@ export const JobsPage: React.FC<Props> = ({ onAdaptJob }) => {
                   {detail.opportunity.original_url && (
                     <a
                       href={detail.opportunity.original_url}
-                      target="_blank"
+                      onClick={(e) => handleExternalLinkClick(e, detail.opportunity.original_url)}
                       rel="noreferrer"
                       className="btnSubtle"
                     >

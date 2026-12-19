@@ -3,9 +3,13 @@
 from __future__ import annotations
 
 import json
+import ipaddress
+import socket
 import time
+import webbrowser
 from pathlib import Path
 from typing import Any
+from urllib.parse import urlsplit
 
 from fastapi import APIRouter, Depends, File, HTTPException, Request, UploadFile
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
@@ -350,6 +354,76 @@ def update_job_sources(
         "backup_snapshot": backup_name,
         "sources": payload.model_dump(mode="json"),
     }
+
+
+class OpenExternalRequest(BaseModel):
+    url: str
+
+
+_BLOCKED_HOST_SUFFIXES = (".localhost", ".local", ".internal", ".lan", ".home.arpa")
+
+
+def _validate_external_url(raw_url: str) -> str:
+    url = raw_url.strip()
+    if not url or len(url) > 2048:
+        raise HTTPException(status_code=400, detail="URL inválida.")
+
+    parts = urlsplit(url)
+    if parts.scheme not in {"http", "https"}:
+        raise HTTPException(
+            status_code=400,
+            detail="Apenas URLs http:// ou https:// são permitidas.",
+        )
+    if parts.username or parts.password:
+        raise HTTPException(status_code=400, detail="URL com credenciais não é permitida.")
+
+    host = (parts.hostname or "").strip().lower().rstrip(".")
+    if not host:
+        raise HTTPException(status_code=400, detail="URL sem host válido.")
+    if host == "localhost" or any(host.endswith(suffix) for suffix in _BLOCKED_HOST_SUFFIXES):
+        raise HTTPException(status_code=400, detail="Endereços locais não são permitidos.")
+
+    try:
+        ip = ipaddress.ip_address(host)
+    except ValueError:
+        ip = None
+
+    if ip is not None:
+        if (
+            ip.is_private
+            or ip.is_loopback
+            or ip.is_link_local
+            or ip.is_multicast
+            or ip.is_reserved
+            or ip.is_unspecified
+        ):
+            raise HTTPException(status_code=400, detail="IPs locais ou privados não são permitidos.")
+    else:
+        if "." not in host:
+            raise HTTPException(status_code=400, detail="Host externo inválido.")
+        try:
+            packed = socket.inet_aton(host)
+            ipv4 = ipaddress.IPv4Address(packed)
+        except OSError:
+            ipv4 = None
+        if ipv4 is not None and (
+            ipv4.is_private
+            or ipv4.is_loopback
+            or ipv4.is_link_local
+            or ipv4.is_multicast
+            or ipv4.is_reserved
+            or ipv4.is_unspecified
+        ):
+            raise HTTPException(status_code=400, detail="IPs locais ou privados não são permitidos.")
+
+    return url
+
+
+@router.post("/system/open-external")
+def open_external_url(payload: OpenExternalRequest) -> dict[str, Any]:
+    safe_url = _validate_external_url(payload.url)
+    opened = webbrowser.open(safe_url, new=2)
+    return {"status": "opened", "opened": bool(opened), "url": safe_url}
 
 
 @router.get("/config/llm")

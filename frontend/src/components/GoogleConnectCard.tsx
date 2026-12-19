@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { api } from '../api/client';
+import { handleExternalLinkClick } from '../utils/externalLinks';
 import { IconCheck, IconExternal } from './Icons';
 import styles from './GoogleConnectCard.module.css';
 
@@ -126,7 +127,7 @@ export const GoogleConnectCard: React.FC<Props> = ({
         <span className={styles.stepLabel}>Passo 1</span>
         <a
           href="https://aistudio.google.com/apikey"
-          target="_blank"
+          onClick={(e) => handleExternalLinkClick(e, 'https://aistudio.google.com/apikey')}
           rel="noreferrer"
           className="btnGhost btnSmall"
         >

@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { api } from '../api/client';
+import { handleExternalLinkClick } from '../utils/externalLinks';
 import { GoogleConnectCard } from './GoogleConnectCard';
 import { IconChevronDown, IconClose, IconExternal, IconPlus, IconTrash } from './Icons';
 import type {
@@ -486,7 +487,7 @@ export const SettingsDrawer: React.FC<Props> = ({ open, onClose, onLlmUpdated })
                             </div>
                             <a
                               href={prov.keyUrl}
-                              target="_blank"
+                              onClick={(e) => handleExternalLinkClick(e, prov.keyUrl)}
                               rel="noreferrer"
                               className="btnGhost btnSmall"
                             >

@@ -4,8 +4,11 @@ Hardened against browser IPC handoff and port conflicts:
 1. Validates `"project":"Resumatch"` + `"version":"2.2.0"` on `/api/health`:
    - Evicts stale older Resumatch processes on port 8000.
    - Falls back automatically to a free port in `8001..8010` if another non-Resumatch app uses port 8000.
-2. Uses the operating system's default browser and monitors lifecycle status,
-   never treating a browser process exit as a tab close.
+2. Launches a dedicated Chromium app-mode window (Edge, Chrome, or Brave) with an
+   isolated profile under `%LOCALAPPDATA%\\Resumatch\\window_profile`, falling back
+   to the default system browser if no Chromium browser is found.
+3. Monitors lifecycle status via heartbeat, never treating a browser process exit
+   as a tab close.
 """
 
 from __future__ import annotations
@@ -35,6 +38,7 @@ using System.Text;
 using System.Text.RegularExpressions;
 using System.Threading;
 using System.Windows.Forms;
+using Microsoft.Win32;
 
 [assembly: System.Reflection.AssemblyCopyright("Copyright (c) 2026 Gustavo Henrique Francisco da Silva")]
 
@@ -239,6 +243,106 @@ namespace ResumatchLauncher
             }
         }
 
+        private static string FindFromRegistryAppPath(string exeName)
+        {
+            RegistryKey[] roots = new RegistryKey[] { Registry.CurrentUser, Registry.LocalMachine };
+            string subKey = @"SOFTWARE\Microsoft\Windows\CurrentVersion\App Paths\" + exeName;
+            foreach (RegistryKey root in roots)
+            {
+                try
+                {
+                    using (RegistryKey key = root.OpenSubKey(subKey))
+                    {
+                        if (key == null) continue;
+                        object raw = key.GetValue(null);
+                        if (raw == null) continue;
+                        string candidate = raw.ToString().Trim().Trim('"');
+                        if (!string.IsNullOrEmpty(candidate) && File.Exists(candidate))
+                        {
+                            return candidate;
+                        }
+                    }
+                }
+                catch
+                {
+                }
+            }
+            return null;
+        }
+
+        private static string FindChromiumBrowser()
+        {
+            string pf = Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles);
+            string pf86 = Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86);
+            string localApp = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+
+            string[] relPaths = new string[]
+            {
+                @"Microsoft\Edge\Application\msedge.exe",
+                @"Google\Chrome\Application\chrome.exe",
+                @"BraveSoftware\Brave-Browser\Application\brave.exe"
+            };
+            string[] bases = new string[] { pf, pf86, localApp };
+
+            foreach (string rel in relPaths)
+            {
+                foreach (string b in bases)
+                {
+                    if (string.IsNullOrEmpty(b)) continue;
+                    string full = Path.Combine(b, rel);
+                    if (File.Exists(full)) return full;
+                }
+            }
+
+            string[] exeNames = new string[] { "msedge.exe", "chrome.exe", "brave.exe" };
+            foreach (string exe in exeNames)
+            {
+                string regPath = FindFromRegistryAppPath(exe);
+                if (regPath != null) return regPath;
+            }
+            return null;
+        }
+
+        private static void OpenAppWindow(string appUrl)
+        {
+            string targetUrl = appUrl.TrimEnd('/') + "/";
+            string browserExe = FindChromiumBrowser();
+            if (browserExe != null)
+            {
+                try
+                {
+                    string localApp = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+                    string profileDir = Path.Combine(localApp, "Resumatch", "window_profile");
+                    Directory.CreateDirectory(profileDir);
+
+                    string args =
+                        "--app=\"" + targetUrl + "\" " +
+                        "--user-data-dir=\"" + profileDir + "\" " +
+                        "--no-first-run " +
+                        "--no-default-browser-check " +
+                        "--window-size=1280,760";
+
+                    Process.Start(new ProcessStartInfo
+                    {
+                        FileName = browserExe,
+                        Arguments = args,
+                        UseShellExecute = false,
+                        CreateNoWindow = true
+                    });
+                    return;
+                }
+                catch
+                {
+                }
+            }
+
+            Process.Start(new ProcessStartInfo
+            {
+                FileName = targetUrl,
+                UseShellExecute = true
+            });
+        }
+
         private static string FindPythonExecutable(string repoRoot)
         {
             string[] candidates = new string[]
@@ -323,11 +427,7 @@ namespace ResumatchLauncher
                     return 1;
                 }
 
-                Process.Start(new ProcessStartInfo
-                {
-                    FileName = appUrl + "/",
-                    UseShellExecute = true
-                });
+                OpenAppWindow(appUrl);
                 if (startedBackendHere)
                 {
                     MonitorViaHeartbeatUntilClosed(port, backendProc);

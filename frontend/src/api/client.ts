@@ -535,4 +535,10 @@ export const api = {
         method: 'DELETE',
       }
     ),
+
+  openExternalUrl: (url: string) =>
+    requestJson<{ status: string; opened?: boolean; url?: string }>('/api/system/open-external', {
+      method: 'POST',
+      body: JSON.stringify({ url }),
+    }),
 };
