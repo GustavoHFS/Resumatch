@@ -59,3 +59,33 @@ def test_offline_showcase_complete_workflow(width: int, tmp_path: Path) -> None:
             page.screenshot(path=str(tmp_path / f"showcase-{width}.png"), full_page=True)
         finally:
             browser.close()
+
+
+@pytest.mark.parametrize("width", [1440, 390])
+def test_offline_architecture_qa_page(width: int) -> None:
+    with sync_playwright() as playwright:
+        browser = playwright.chromium.launch(headless=True)
+        try:
+            page = browser.new_page(viewport={"width": width, "height": 1000})
+            errors: list[str] = []
+            external_requests: list[str] = []
+            page.on("pageerror", lambda error: errors.append(str(error)))
+            page.on("request", lambda request: external_requests.append(request.url)
+                    if request.url.startswith(("http:", "https:")) else None)
+            page.goto((ROOT / "docs/arquitetura.html").as_uri())
+            qa_items = page.locator(".qa-item")
+            count = qa_items.count()
+            assert 9 <= count <= 11
+            page.locator("#qa-expand-all").click()
+            expect(qa_items.nth(count - 1)).to_have_attribute("open", "")
+            page.locator("#qa-collapse-all").click()
+            expect(qa_items.first).not_to_have_attribute("open", "")
+            expect(page.locator("footer")).to_contain_text("Desenvolvido por")
+            expect(page.locator("footer")).to_contain_text("GitHub")
+            assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+            page.locator('header a[href="./index.html"]').first.click()
+            expect(page.locator("#simulador")).to_be_visible()
+            assert errors == []
+            assert external_requests == []
+        finally:
+            browser.close()

@@ -258,7 +258,9 @@ def test_education_buttons_in_base_and_studio_use_only_mocked_api() -> None:
             page.get_by_role("button", name="Currículo Base", exact=True).click()
             expect(page.get_by_role("button", name="Subir formação").first).to_be_disabled()
             page.get_by_role("button", name="Descer formação").first.click()
-            expect(page.get_by_text("Salvo automaticamente", exact=True)).to_be_visible()
+            expect(page.get_by_text("• Não salvo", exact=True)).to_be_visible()
+            page.get_by_role("button", name="Salvar alterações", exact=True).click()
+            expect(page.get_by_text("Salvo", exact=True)).to_be_visible()
             assert saves and saves[-1]["education_order_manual"] is True
             assert [item["id"] for item in saves[-1]["education"]] == ["grad", "current", "tech"]
             page.get_by_role("button", name="Estúdio", exact=True).click()

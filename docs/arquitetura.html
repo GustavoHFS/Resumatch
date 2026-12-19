@@ -1,0 +1,185 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="Por trás do código do Resumatch: perguntas e respostas técnicas sobre arquitetura local-first, multi-IA, privacidade, automação e desenvolvimento assistido por agentes.">
+  <meta name="color-scheme" content="dark">
+  <title>Por Trás do Código — Resumatch</title>
+  <link rel="icon" href="./assets/logo.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="./styles.css">
+  <script src="./app.js" defer></script>
+</head>
+<body>
+  <a class="skip" href="#qa">Pular para as perguntas</a>
+
+  <header class="site-header">
+    <div class="site-header-inner">
+      <a class="brand" href="./index.html">
+        <img src="./assets/logo.svg" width="28" height="28" alt="">
+        <span>Resumatch</span>
+      </a>
+      <nav class="site-nav" aria-label="Navegação principal">
+        <a href="./index.html" class="hide-mobile">Início</a>
+        <a href="./index.html#simulador" class="hide-mobile">Simulador</a>
+        <a href="./arquitetura.html" aria-current="page">Por Trás do Código</a>
+        <a href="https://github.com/GustavoHFS/Resumatch">GitHub</a>
+      </nav>
+    </div>
+  </header>
+
+  <main class="page-enter">
+    <section class="qa-hero wrap">
+      <div class="eyebrow"><span class="dot"></span>Q&amp;A TÉCNICA · DECISÕES REAIS DO REPOSITÓRIO</div>
+      <h1>Por Trás do Código</h1>
+      <p>
+        Um resumo objetivo das escolhas de arquitetura, segurança, engenharia de IA e automação do Resumatch — escrito para recrutadores, pessoas técnicas e curiosas que querem entender o projeto sem abrir dezenas de arquivos.
+      </p>
+      <div class="actions">
+        <a class="button" href="./index.html">← Voltar para a vitrine</a>
+        <a class="button primary" href="https://github.com/GustavoHFS/Resumatch">Ver código no GitHub</a>
+        <a class="button ghost" href="https://github.com/GustavoHFS/Resumatch/releases/latest">Baixar Releases/latest</a>
+      </div>
+    </section>
+
+    <section class="section wrap" id="qa" aria-label="Perguntas e respostas sobre arquitetura">
+      <div class="qa-toolbar">
+        <span class="pill">10 perguntas enxutas</span>
+        <div class="actions">
+          <button type="button" class="button" id="qa-expand-all">Expandir todas</button>
+          <button type="button" class="button ghost" id="qa-collapse-all">Recolher todas</button>
+        </div>
+      </div>
+
+      <div class="qa-list">
+        <details class="qa-item" open>
+          <summary>
+            <span class="qa-q-left"><span class="qa-num">01</span><span>Qual é a stack principal e por que ela foi escolhida?</span></span>
+            <svg class="qa-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
+          </summary>
+          <div class="qa-body">
+            <p>Back-end em <strong>FastAPI (Python)</strong> com <strong>SQLite</strong> local; front-end em <strong>React + TypeScript</strong> (Vite) estilizado exclusivamente em <strong>Vanilla CSS</strong> com custom properties (<code>:root</code>).</p>
+            <p>FastAPI acelera APIs tipadas e integra bem com parsing de documentos e chamadas de IA. SQLite dispensa servidor de banco para uso desktop. Vanilla CSS mantém o bundle leve, previsível e sem dependências pesadas de UI.</p>
+          </div>
+        </details>
+
+        <details class="qa-item">
+          <summary>
+            <span class="qa-q-left"><span class="qa-num">02</span><span>O que significa ser "local-first" na prática?</span></span>
+            <svg class="qa-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
+          </summary>
+          <div class="qa-body">
+            <p>O app roda inteiro na máquina do usuário: perfil, histórico de vagas, candidaturas e PDFs ficam em armazenamento local, sem conta obrigatória, sem servidor central e sem telemetria.</p>
+            <p>A única saída opcional de rede (além da coleta de vagas públicas) acontece quando o próprio usuário configura sua chave de IA para adaptar um currículo.</p>
+          </div>
+        </details>
+
+        <details class="qa-item">
+          <summary>
+            <span class="qa-q-left"><span class="qa-num">03</span><span>Como funciona o PIIStripper antes de enviar dados à IA?</span></span>
+            <svg class="qa-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
+          </summary>
+          <div class="qa-body">
+            <p>Antes da requisição externa, o <strong>PIIStripper</strong> substitui identificadores pessoais (como nome, e-mail e telefone) por placeholders determinísticos (<code>[NOME_CANDIDATO]</code>, <code>[EMAIL]</code>, <code>[TELEFONE]</code>).</p>
+            <p>Quando o provedor devolve o rascunho estruturado, o app reidrata os dados reais localmente. O objetivo é reduzir exposição desnecessária sem perder qualidade na adaptação do texto.</p>
+          </div>
+        </details>
+
+        <details class="qa-item">
+          <summary>
+            <span class="qa-q-left"><span class="qa-num">04</span><span>Como a orquestração multi-IA e o fallback funcionam?</span></span>
+            <svg class="qa-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
+          </summary>
+          <div class="qa-body">
+            <p>A camada de provedores abstrai múltiplos serviços compatíveis com APIs de LLM (como Google Gemini e provedores alternativos), permitindo trocar de modelo sem alterar a interface nem a lógica de domínio.</p>
+            <p>Os prompts exigem <strong>JSON estruturado</strong> com pós-processamento defensivo: se o modelo retornar texto extra ou formato incompleto, a camada de adaptação valida, limpa e evita corromper o currículo.</p>
+          </div>
+        </details>
+
+        <details class="qa-item">
+          <summary>
+            <span class="qa-q-left"><span class="qa-num">05</span><span>Como o sistema trata erros 503, 429, 404 e timeout?</span></span>
+            <svg class="qa-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
+          </summary>
+          <div class="qa-body">
+            <p>Falhas transitórias e de cota são classificadas explicitamente: <code>429</code> (limite de requisições), <code>503</code> (instabilidade/sobrecarga), <code>404</code> (modelo indisponível) e <strong>timeout</strong>.</p>
+            <p>Quando aplicável, o fluxo aciona fallback/tentativa controlada e devolve mensagens claras na interface para o usuário saber se deve aguardar, trocar de modelo ou revisar a chave — sem travar a aplicação nem apagar o rascunho atual.</p>
+          </div>
+        </details>
+
+        <details class="qa-item">
+          <summary>
+            <span class="qa-q-left"><span class="qa-num">06</span><span>Como a coleta dinâmica de vagas funciona sem login?</span></span>
+            <svg class="qa-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
+          </summary>
+          <div class="qa-body">
+            <p>Os conectores consultam fontes públicas sem exigir credenciais do usuário (incluindo portais dinâmicos como a <strong>Gupy</strong>), normalizam título, empresa, modalidade e data, e aplicam deduplicação antes de salvar no SQLite.</p>
+            <p>Isso evita spam de anúncios repetidos e permite filtrar rapidamente por foco (estágio/júnior), área e trabalho remoto.</p>
+          </div>
+        </details>
+
+        <details class="qa-item">
+          <summary>
+            <span class="qa-q-left"><span class="qa-num">07</span><span>Como funciona a importação de currículos .pdf e .docx?</span></span>
+            <svg class="qa-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
+          </summary>
+          <div class="qa-body">
+            <p>O pipeline extrai texto localmente a partir de arquivos <code>.pdf</code> e <code>.docx</code> enviados pelo usuário e estrutura os dados para preencher o <strong>Currículo Base</strong> (contato, resumo, formação, experiências, projetos, competências e idiomas).</p>
+            <p>Nada vai para armazenamento em nuvem: o usuário revisa e edita os campos diretamente antes de usar a base nas adaptações.</p>
+          </div>
+        </details>
+
+        <details class="qa-item">
+          <summary>
+            <span class="qa-q-left"><span class="qa-num">08</span><span>Por que o Estúdio usa prévia A4 real com limite de 1 página?</span></span>
+            <svg class="qa-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
+          </summary>
+          <div class="qa-body">
+            <p>Para início de carreira, currículos objetivos de 1 página têm leitura muito melhor tanto por recrutadores quanto por sistemas ATS. O Estúdio renderiza uma Folha A4 real (<code>794px</code> de largura base) com zoom ajustável e alerta visual quando o conteúdo ultrapassa o limite.</p>
+            <p>O fundo branco da folha é mantido de propósito mesmo no tema dark, garantindo fidelidade visual ao que será exportado em PDF.</p>
+          </div>
+        </details>
+
+        <details class="qa-item">
+          <summary>
+            <span class="qa-q-left"><span class="qa-num">09</span><span>Como funcionam a janela desktop (--app), os links externos e o CI/CD?</span></span>
+            <svg class="qa-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
+          </summary>
+          <div class="qa-body">
+            <p>No Windows, o launcher abre o app em janela independente (<code>--app</code>) sem barra de navegação comum, gerencia ciclo de vida via heartbeat local e abre links de vagas no navegador padrão de forma segura — nunca prendendo o usuário dentro da janela do app.</p>
+            <p>No <strong>GitHub Actions</strong>, a esteira valida build, suíte de testes automatizados (incluindo o simulador desta vitrine via Playwright offline) e o <strong>scanner de privacidade</strong> (<code>scripts/check_privacy.py</code>) antes de publicar Releases para Windows.</p>
+          </div>
+        </details>
+
+        <details class="qa-item">
+          <summary>
+            <span class="qa-q-left"><span class="qa-num">10</span><span>Como o projeto foi desenvolvido com agentes de código de IA?</span></span>
+            <svg class="qa-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
+          </summary>
+          <div class="qa-body">
+            <p>Não foi geração cega de código: o desenvolvimento usou agentes de código em <strong>orquestração modular por especificações</strong>, com escopo fechado por etapa (ex.: tokens globais, Kanban, Currículo Base, Vagas, Estúdio).</p>
+            <p>Cada etapa passou por definição de arquitetura, <strong>revisão humana visual e funcional</strong> e <em>gates</em> automáticos de verificação: build do TypeScript/Vite, testes <code>pytest</code> (incluindo checagem offline e responsiva no mobile) e o scanner de privacidade para impedir vazamento de dados pessoais ou chaves no repositório.</p>
+          </div>
+        </details>
+      </div>
+    </section>
+
+    <section class="section wrap closing">
+      <h2>Pronto para testar ou explorar o código?</h2>
+      <div class="actions">
+        <a class="button primary" href="./index.html#simulador">Abrir simulador interativo</a>
+        <a class="button" href="https://github.com/GustavoHFS/Resumatch">Repositório no GitHub</a>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-footer wrap">
+    <span>Resumatch · Desenvolvido por Gustavo Henrique Francisco da Silva</span>
+    <div class="footer-links">
+      <a href="./index.html">Início</a>
+      <a href="https://github.com/GustavoHFS/Resumatch">GitHub</a>
+      <a href="https://github.com/GustavoHFS/Resumatch/releases/latest">Releases</a>
+    </div>
+  </footer>
+</body>
+</html>
